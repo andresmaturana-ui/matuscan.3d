@@ -1,0 +1,11 @@
+{
+  "name": "matuscan.3d",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Escáner 3D con el celular usando un pad de referencia tamaño carta",
+  "scripts": {
+    "pad": "python3 pad/generar_pad.py",
+    "test": "python3 tests/generar_fotos_sinteticas.py /tmp/matuscan_fotos && node tests/test_pad.js /tmp/matuscan_fotos",
+    "dev": "python3 -m http.server 8000"
+  }
+}

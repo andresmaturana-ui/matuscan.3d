@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>matuscan.3d · prueba del pad</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #111; color: #eee; }
+    header { padding: 10px 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    header h1 { font-size: 16px; margin: 0 auto 0 0; }
+    button, label.btn { background: #2a6df4; color: #fff; border: 0; border-radius: 8px; padding: 9px 14px; font-size: 15px; cursor: pointer; }
+    button.sec, label.btn.sec { background: #333; }
+    #escena { position: relative; width: 100%; max-width: 900px; margin: 0 auto; background: #000; touch-action: manipulation; }
+    #escena video, #escena canvas { display: block; width: 100%; height: auto; }
+    #capa { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #estado { padding: 10px 14px; font-size: 15px; line-height: 1.5; max-width: 900px; margin: 0 auto; }
+    .ok { color: #4cd964; } .malo { color: #ff6b6b; } .meh { color: #ffcc00; }
+    #ayuda { padding: 0 14px 20px; color: #aaa; font-size: 14px; max-width: 900px; margin: 0 auto; }
+    #ayuda a { color: #8ab4ff; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>matuscan.3d · prueba del pad</h1>
+    <button id="btnCamara">Abrir cámara</button>
+    <label class="btn sec">Probar con foto<input id="archivo" type="file" accept="image/*" hidden></label>
+    <button id="btnBorrar" class="sec">Borrar medida</button>
+  </header>
+  <div id="escena">
+    <canvas id="lienzo"></canvas>
+    <canvas id="capa"></canvas>
+  </div>
+  <div id="estado">Abre la cámara (o sube una foto) apuntando al pad impreso.</div>
+  <div id="ayuda">
+    <p><b>Cómo probar:</b> imprime el <a href="../pad/pad_carta.pdf">pad hoja carta</a> al 100 %, déjalo sobre una mesa
+      y apunta el celular. Los marcadores detectados se marcan en verde y el contorno de la hoja en azul.</p>
+    <p><b>Medir:</b> toca dos puntos sobre la hoja y verás la distancia real en milímetros. Prueba con la regla de 100 mm
+      impresa: debería dar cerca de 100 mm aunque mires la hoja de lado.</p>
+  </div>
+
+  <video id="video" playsinline muted hidden></video>
+  <script src="vendor/js-aruco2/cv.js"></script>
+  <script src="vendor/js-aruco2/aruco.js"></script>
+  <script src="pad.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
