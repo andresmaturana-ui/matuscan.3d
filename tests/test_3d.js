@@ -43,7 +43,7 @@ const servidor = http.createServer((req, res) => {
     fallas++;
   } else {
     const chequear = (ok, texto) => { if (!ok) fallas++; console.log(`${ok ? 'OK   ' : 'FALLA'} ${texto}`); };
-    chequear(r.vistasUsadas >= 22, `pad detectado en ${r.vistasUsadas}/24 vistas`);
+    chequear(r.vistasUsadas >= 28, `pad detectado en ${r.vistasUsadas}/30 vistas`);
     const errF = Math.abs(r.focal.f - r.focalReal) / r.focalReal * 100;
     chequear(r.focal.estimada && errF < 5, `focal estimada ${r.focal.f.toFixed(0)} px (real ${r.focalReal.toFixed(0)}, error ${errF.toFixed(1)} %)`);
     ['X', 'Y', 'Z'].forEach((eje, i) => {
@@ -57,6 +57,9 @@ const servidor = http.createServer((req, res) => {
   if (SALIDA && r.ok) {
     fs.mkdirSync(SALIDA, { recursive: true });
     await pagina.waitForTimeout(500);
+    await pagina.locator('#visor').screenshot({ path: path.join(SALIDA, 'malla_color.png') });
+    await pagina.evaluate(() => window.visor.setModo('alambre'));
+    await pagina.waitForTimeout(300);
     await pagina.locator('#visor').screenshot({ path: path.join(SALIDA, 'malla_alambre.png') });
     const foto = await pagina.evaluate(() => window.ejemploFoto);
     fs.writeFileSync(path.join(SALIDA, 'foto_sintetica.jpg'), Buffer.from(foto.split(',')[1], 'base64'));

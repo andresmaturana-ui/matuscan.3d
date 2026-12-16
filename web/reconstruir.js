@@ -163,7 +163,7 @@
       i = y * w + x;
       var q = aplicarH(Hi, x, y);
       if (q[0] < -A || q[0] > A || q[1] < -B || q[1] > B) { fuera[i] = 1; continue; }
-      obj[i] = (lum[i] < umbral || sat[i] > 0.28) ? 1 : 0;
+      obj[i] = esObjeto(lum[i], sat[i], papel) ? 1 : 0;
     }
     var radio = Math.max(1, Math.round(Math.max(w, h) / 400));
     obj = erosion(obj, w, h, radio);
@@ -221,6 +221,18 @@
       }
     }
     return tabla;
+  }
+
+  /**
+   * Papel iluminado: claro y gris. Papel en sombra: más oscuro pero igual de
+   * gris (la sombra no le cambia el color). Lo que tiene color, o es muy oscuro
+   * (como el negro de los marcadores), es objeto.
+   */
+  function esObjeto(l, s, papel) {
+    if (s > 0.28) return true;
+    if (l >= 0.72 * papel) return false;
+    if (s < 0.16 && l >= 0.38 * papel) return false;   // sombra sobre el papel
+    return true;
   }
 
   function morfologia(src, w, h, r, esErosion) {
@@ -294,6 +306,7 @@
       }
     }
     var malla = surfaceNets(suavizar(ocup, nx, ny, nz), nx, ny, nz, [-R, -R, 0], paso, 0.5);
+    if (opciones.color !== false) colorear(malla, camaras, vistas, paso);
     return {
       malla: malla,
       focal: foco,
@@ -303,21 +316,78 @@
     };
   }
 
+  /** Normales por vértice, apuntando hacia afuera. */
+  function normales(malla) {
+    var n = malla.vertices.map(function () { return [0, 0, 0]; }), V = malla.vertices, cen = [0, 0, 0];
+    V.forEach(function (v) { cen[0] += v[0]; cen[1] += v[1]; cen[2] += v[2]; });
+    cen = escalar(cen, 1 / Math.max(1, V.length));
+    var hacia = 0;
+    malla.caras.forEach(function (f) {
+      var nf = cruz(resta(V[f[2]], V[f[0]]), resta(V[f[3]], V[f[1]]));
+      f.forEach(function (i) { n[i][0] += nf[0]; n[i][1] += nf[1]; n[i][2] += nf[2]; });
+      hacia += nf[0] * (V[f[0]][0] - cen[0]) + nf[1] * (V[f[0]][1] - cen[1]) + nf[2] * (V[f[0]][2] - cen[2]);
+    });
+    var signo = hacia < 0 ? -1 : 1;
+    return n.map(function (v) { var l = norma(v) || 1; return escalar(v, signo / l); });
+  }
+
+  /**
+   * Pinta cada vértice con el color promedio de las fotos donde se ve de frente.
+   * La visibilidad se revisa con un mapa de profundidad simple por foto.
+   */
+  function colorear(malla, camaras, vistas, paso) {
+    var V = malla.vertices, N = normales(malla), nv = V.length;
+    var suma = new Float32Array(nv * 3), peso = new Float32Array(nv);
+    camaras.forEach(function (cam, k) {
+      var img = vistas[k].imagen, w = img.width, h = img.height, d = img.data;
+      var proy = new Float32Array(nv * 3), prof = new Float32Array(w * h).fill(Infinity), i, dx, dy;
+      for (i = 0; i < nv; i++) {
+        var p = proyectar(cam.pose, V[i]);
+        proy[i * 3] = p[0]; proy[i * 3 + 1] = p[1]; proy[i * 3 + 2] = p[2];
+        var u = Math.round(p[0]), v = Math.round(p[1]);
+        for (dy = -2; dy <= 2; dy++) for (dx = -2; dx <= 2; dx++) {
+          var uu = u + dx, vv = v + dy;
+          if (uu < 0 || vv < 0 || uu >= w || vv >= h) continue;
+          if (p[2] < prof[vv * w + uu]) prof[vv * w + uu] = p[2];
+        }
+      }
+      var C = cam.pose.C;
+      for (i = 0; i < nv; i++) {
+        var u2 = Math.round(proy[i * 3]), v2 = Math.round(proy[i * 3 + 1]);
+        if (u2 < 0 || v2 < 0 || u2 >= w || v2 >= h) continue;
+        if (proy[i * 3 + 2] > prof[v2 * w + u2] + 2 * paso) continue;     // tapado
+        var dir = unit(resta(C, V[i]));
+        var cos = N[i][0] * dir[0] + N[i][1] * dir[1] + N[i][2] * dir[2];
+        if (cos <= 0.2) continue;
+        var q = (v2 * w + u2) * 4, pe = cos * cos;
+        suma[i * 3] += d[q] * pe; suma[i * 3 + 1] += d[q + 1] * pe; suma[i * 3 + 2] += d[q + 2] * pe;
+        peso[i] += pe;
+      }
+    });
+    malla.colores = [];
+    for (var i = 0; i < nv; i++) {
+      malla.colores.push(peso[i] > 0
+        ? [suma[i * 3] / peso[i] / 255, suma[i * 3 + 1] / peso[i] / 255, suma[i * 3 + 2] / peso[i] / 255]
+        : [0.5, 0.5, 0.5]);
+    }
+  }
+
   function contar(a) { var c = 0; for (var i = 0; i < a.length; i++) if (a[i] > 0.5) c++; return c; }
 
+  /** Suavizado 1-2-1 en cada eje (el piso "continúa" el objeto hacia abajo). */
   function suavizar(a, nx, ny, nz) {
-    var b = new Float32Array(a.length), ix, iy, iz, dx, dy, dz;
-    for (iz = 0; iz < nz; iz++) for (iy = 0; iy < ny; iy++) for (ix = 0; ix < nx; ix++) {
-      var s = 0, c = 0;
-      for (dz = -1; dz <= 1; dz++) for (dy = -1; dy <= 1; dy++) for (dx = -1; dx <= 1; dx++) {
-        var x = ix + dx, y = iy + dy, z = iz + dz;
-        if (z < 0) { s += a[(iz * ny + iy) * nx + ix]; c++; continue; }   // el piso "continúa" el objeto
-        if (x < 0 || y < 0 || x >= nx || y >= ny || z >= nz) { c++; continue; }
-        s += a[(z * ny + y) * nx + x]; c++;
+    var tam = [nx, ny, nz], paso = [1, nx, nx * ny], src = a, eje;
+    for (eje = 0; eje < 3; eje++) {
+      var dst = new Float32Array(src.length), st = paso[eje], n = tam[eje];
+      for (var i = 0; i < src.length; i++) {
+        var c = Math.floor(i / st) % n;
+        var izq = c > 0 ? src[i - st] : (eje === 2 ? src[i] : 0);
+        var der = c < n - 1 ? src[i + st] : 0;
+        dst[i] = (izq + 2 * src[i] + der) / 4;
       }
-      b[(iz * ny + iy) * nx + ix] = s / c;
+      src = dst;
     }
-    return b;
+    return src;
   }
 
   /**
@@ -377,7 +447,11 @@
 
   function aOBJ(malla) {
     var s = '# matuscan.3d - unidades en mm, Z hacia arriba\n';
-    malla.vertices.forEach(function (v) { s += 'v ' + v[0].toFixed(2) + ' ' + v[1].toFixed(2) + ' ' + v[2].toFixed(2) + '\n'; });
+    malla.vertices.forEach(function (v, i) {
+      s += 'v ' + v[0].toFixed(2) + ' ' + v[1].toFixed(2) + ' ' + v[2].toFixed(2);
+      if (malla.colores) s += ' ' + malla.colores[i].map(function (c) { return c.toFixed(3); }).join(' ');
+      s += '\n';
+    });
     malla.caras.forEach(function (f) { s += 'f ' + (f[0] + 1) + ' ' + (f[1] + 1) + ' ' + (f[2] + 1) + ' ' + (f[3] + 1) + '\n'; });
     return s;
   }
@@ -390,6 +464,6 @@
 
   return {
     estimarFocal: estimarFocal, pose: pose, proyectar: proyectar, mascara: mascara,
-    reconstruir: reconstruir, surfaceNets: surfaceNets, aOBJ: aOBJ, caja: caja
+    reconstruir: reconstruir, surfaceNets: surfaceNets, aOBJ: aOBJ, caja: caja, normales: normales
   };
 });

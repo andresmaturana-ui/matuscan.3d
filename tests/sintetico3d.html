@@ -23,7 +23,7 @@
     import { mostrarMalla } from '../web/visor.js';
 
     const W = 960, H = 720, FOV = 50;   // FOV vertical en grados
-    const OBJ = { tam: [50, 40, 70], centro: [10, -5], giro: 20 };  // caja en mm
+    const OBJ = { tam: [50, 40, 70], centro: [10, -5], giro: 20, esfera: 16 };  // caja en mm con una esfera encima
 
     try {
       const layout = await (await fetch('../pad/pad_layout.json')).json();
@@ -35,16 +35,27 @@
       const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
       renderer.setSize(W, H);
       renderer.setPixelRatio(1);
+      renderer.shadowMap.enabled = true;
       const escena = new THREE.Scene();
       escena.background = new THREE.Color(0x3a3f44);   // mesa
-      const hoja = new THREE.Mesh(new THREE.PlaneGeometry(215.9, 279.4), new THREE.MeshBasicMaterial({ map: textura }));
+      const hoja = new THREE.Mesh(new THREE.PlaneGeometry(215.9, 279.4), new THREE.MeshLambertMaterial({ map: textura }));
+      hoja.receiveShadow = true;
       escena.add(hoja);
       const caja = new THREE.Mesh(new THREE.BoxGeometry(...OBJ.tam), new THREE.MeshLambertMaterial({ color: 0xc0392b }));
       caja.position.set(OBJ.centro[0], OBJ.centro[1], OBJ.tam[2] / 2);
       caja.rotation.z = THREE.MathUtils.degToRad(OBJ.giro);
+      caja.castShadow = true;
       escena.add(caja);
-      escena.add(new THREE.AmbientLight(0xffffff, 1.2));
-      const luz = new THREE.DirectionalLight(0xffffff, 1.5); luz.position.set(100, -200, 400); escena.add(luz);
+      const esfera = new THREE.Mesh(new THREE.SphereGeometry(OBJ.esfera, 32, 16), new THREE.MeshLambertMaterial({ color: 0x2e86de }));
+      esfera.position.set(OBJ.centro[0], OBJ.centro[1], OBJ.tam[2] + OBJ.esfera * 0.6);
+      esfera.castShadow = true;
+      escena.add(esfera);
+      // luz con sombra, para probar que la sombra sobre el papel no se toma como objeto
+      escena.add(new THREE.AmbientLight(0xffffff, 1.0));
+      const luz = new THREE.DirectionalLight(0xffffff, 2.2); luz.position.set(150, -250, 400); luz.castShadow = true;
+      Object.assign(luz.shadow.camera, { left: -200, right: 200, top: 200, bottom: -200, near: 10, far: 1500 });
+      luz.shadow.mapSize.set(2048, 2048);
+      escena.add(luz);
 
       const camara = new THREE.PerspectiveCamera(FOV, W / H, 10, 5000);
       camara.up.set(0, 0, 1);
@@ -52,9 +63,13 @@
       const ctx = lienzo.getContext('2d', { willReadFrequently: true });
 
       const vistas = [], detalle = [];
-      // dos vueltas: una alta (50°) y una baja (18°), como se le pide al usuario
-      for (let i = 0; i < 24; i++) {
-        const az = (i % 12) * 30 * Math.PI / 180 + (i >= 12 ? 0.26 : 0), el = (i < 12 ? 50 : 18) * Math.PI / 180, d = 430;
+      // tres vueltas, como se le pide al usuario: media (45°), baja (18°) y desde arriba (72°)
+      const tomas = [];
+      for (let i = 0; i < 12; i++) tomas.push([i * 30, 45]);
+      for (let i = 0; i < 12; i++) tomas.push([i * 30 + 15, 18]);
+      for (let i = 0; i < 6; i++) tomas.push([i * 60 + 30, 72]);
+      for (let i = 0; i < tomas.length; i++) {
+        const az = tomas[i][0] * Math.PI / 180, el = tomas[i][1] * Math.PI / 180, d = 430;
         camara.position.set(d * Math.cos(el) * Math.cos(az), d * Math.cos(el) * Math.sin(az), d * Math.sin(el));
         camara.lookAt(0, 0, 25);
         renderer.render(escena, camara);
@@ -68,7 +83,7 @@
       }
 
       const t0 = performance.now();
-      const res = Reconstruir.reconstruir(vistas, { resolucion: 72 });
+      const res = Reconstruir.reconstruir(vistas, { resolucion: 96 });
       const ms = performance.now() - t0;
       const focalReal = (H / 2) / Math.tan(FOV / 2 * Math.PI / 180);
       // tamaño real en planta de la caja girada
@@ -79,13 +94,13 @@
       window.resultado = {
         ok: true, vistasUsadas: vistas.length, detalle,
         focal: res.focal, focalReal,
-        caja: Reconstruir.caja(res.malla), esperado: [anchoX, anchoY, OBJ.tam[2]],
+        caja: Reconstruir.caja(res.malla), esperado: [anchoX, anchoY, OBJ.tam[2] + OBJ.esfera * 1.6],
         centroEsperado: OBJ.centro,
         vertices: res.malla.vertices.length, caras: res.malla.caras.length, ms
       };
       window.obj = Reconstruir.aOBJ(res.malla);
       renderer.dispose();
-      window.visor = mostrarMalla(document.getElementById('visor'), res.malla, { modo: 'alambre' });
+      window.visor = mostrarMalla(document.getElementById('visor'), res.malla, { modo: new URLSearchParams(location.search).get('modo') || 'color' });
     } catch (e) {
       window.resultado = { ok: false, error: String(e && e.stack || e) };
     }

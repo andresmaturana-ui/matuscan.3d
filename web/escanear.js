@@ -2,8 +2,12 @@
 import { mostrarMalla } from './visor.js';
 
 const ANCHO_PROCESO = 800;     // px: tamaño con que se guardan y analizan las fotos
-const SECTORES = 12;           // 12 sectores de 30° por vuelta
-const ELEV_CORTE = 32;         // grados: bajo esto la foto cuenta para la "vuelta baja"
+// Tres vueltas: baja (casi a ras de mesa), media e "desde arriba".
+const VUELTAS = [
+  { id: 'b', nombre: 'baja', desde: 0, hasta: 30, sectores: 12 },
+  { id: 'm', nombre: 'media', desde: 30, hasta: 58, sectores: 12 },
+  { id: 'a', nombre: 'desde arriba', desde: 58, hasta: 91, sectores: 6 }
+];
 const MIN_FOTOS = 8;
 
 const $ = (id) => document.getElementById(id);
@@ -28,9 +32,10 @@ function focalActual(w, h) {
   return 0.8 * Math.max(w, h);
 }
 
+function vuelta(el) { return VUELTAS.find(v => el < v.hasta) || VUELTAS[VUELTAS.length - 1]; }
 function celda(az, el) {
-  const s = Math.floor(((az % 360) + 360) % 360 / (360 / SECTORES));
-  return (el < ELEV_CORTE ? 'b' : 'a') + s;
+  const v = vuelta(el);
+  return v.id + Math.floor(((az % 360) + 360) % 360 / (360 / v.sectores));
 }
 
 // ---------------- cámara ----------------
@@ -163,45 +168,46 @@ function poligono(pts) {
   ctxCapa.stroke();
 }
 
-/** Dos anillos: exterior = vuelta alta, interior = vuelta baja. Verde = foto tomada. */
+/** Tres anillos: afuera = vuelta baja, medio = vuelta media, centro = desde arriba. Verde = foto tomada. */
 function dibujarCobertura(actual) {
   const c = ctxCob, W = cobertura.width, cx = W / 2;
   c.clearRect(0, 0, W, W);
   c.fillStyle = 'rgba(0,0,0,0.55)';
   c.beginPath(); c.arc(cx, cx, cx, 0, 2 * Math.PI); c.fill();
   const hechas = tomadas();
-  const anillos = [['a', cx - 8, cx - 46], ['b', cx - 52, cx - 88]];
-  anillos.forEach(([tipo, rExt, rInt]) => {
-    for (let s = 0; s < SECTORES; s++) {
-      // azimut 0 = eje X del pad (derecha); en pantalla lo dibujamos con Y del pad hacia arriba
-      const a0 = -(s + 1) * 2 * Math.PI / SECTORES, a1 = -s * 2 * Math.PI / SECTORES;
+  const radios = { b: [cx - 6, cx - 36], m: [cx - 40, cx - 70], a: [cx - 74, cx - 100] };
+  VUELTAS.forEach(v => {
+    const [rExt, rInt] = radios[v.id];
+    for (let s = 0; s < v.sectores; s++) {
+      // azimut 0 = eje X del pad (derecha); en pantalla, Y del pad hacia arriba
+      const a0 = -(s + 1) * 2 * Math.PI / v.sectores, a1 = -s * 2 * Math.PI / v.sectores;
       c.beginPath();
       c.arc(cx, cx, rExt, a0 + 0.03, a1 - 0.03);
       c.arc(cx, cx, rInt, a1 - 0.03, a0 + 0.03, true);
       c.closePath();
-      c.fillStyle = hechas.has(tipo + s) ? '#4cd964' : 'rgba(255,255,255,0.18)';
+      c.fillStyle = hechas.has(v.id + s) ? '#4cd964' : 'rgba(255,255,255,0.18)';
       c.fill();
     }
   });
   if (actual) {
-    const ang = -actual.azimut * Math.PI / 180, r = actual.elevacion < ELEV_CORTE ? cx - 70 : cx - 27;
+    const [rExt, rInt] = radios[vuelta(actual.elevacion).id];
+    const ang = -actual.azimut * Math.PI / 180, r = (rExt + rInt) / 2;
     c.fillStyle = '#ff2d95';
     c.beginPath(); c.arc(cx + r * Math.cos(ang), cx + r * Math.sin(ang), 10, 0, 2 * Math.PI); c.fill();
   }
   c.fillStyle = '#fff';
-  c.font = 'bold 30px system-ui';
+  c.font = 'bold 26px system-ui';
   c.textAlign = 'center'; c.textBaseline = 'middle';
   c.fillText(String(fotos.length), cx, cx);
 }
 
 function actualizarEstado(r) {
   dibujarCobertura(r.pose);
-  const hechas = tomadas();
-  const alta = [...hechas].filter(k => k[0] === 'a').length, baja = [...hechas].filter(k => k[0] === 'b').length;
-  let msg = `Fotos: <b>${fotos.length}</b> · vuelta alta ${alta}/${SECTORES} · vuelta baja ${baja}/${SECTORES}`;
+  const hechas = [...tomadas()];
+  let msg = `Fotos: <b>${fotos.length}</b> · ` + VUELTAS.map(v => `${v.nombre} ${hechas.filter(k => k[0] === v.id).length}/${v.sectores}`).join(' · ');
   if (!r.H) msg += '<br><span class="malo">No veo el pad.</span> Aléjate un poco para que se vea la hoja completa.';
   else if (!r.util) msg += '<br><span class="meh">Veo el pad, pero no lo suficiente.</span> Muestra más marcadores.';
-  else msg += `<br><span class="ok">Pad OK</span> · ángulo ${Math.round((r.pose.azimut + 360) % 360)}°, altura ${Math.round(r.pose.elevacion)}°`;
+  else msg += `<br><span class="ok">Pad OK</span> · estás en la vuelta <b>${vuelta(r.pose.elevacion).nombre}</b> (altura ${Math.round(r.pose.elevacion)}°)`;
   mostrar(msg);
 }
 
@@ -212,15 +218,15 @@ $('btnMalla').onclick = async () => {
   $('btnMalla').disabled = true;
   await new Promise(res => setTimeout(res, 50));
   try {
-    const res = Reconstruir.reconstruir(fotos.map(f => ({ imagen: f.imagen, H: f.H })), { resolucion: 72 });
+    const res = Reconstruir.reconstruir(fotos.map(f => ({ imagen: f.imagen, H: f.H })), { resolucion: 96 });
     if (!res.malla.caras.length) throw new Error('No quedó nada del objeto. Revisa que el objeto no sea blanco y que se vea sobre la hoja.');
     ultimaMalla = res.malla;
     const caja = Reconstruir.caja(res.malla);
     $('medidas').textContent = `Medidas aprox.: ${caja.tam[0].toFixed(0)} × ${caja.tam[1].toFixed(0)} × ${Math.max(0, caja.max[2]).toFixed(0)} mm · ${res.malla.caras.length} caras`;
     $('panel3d').classList.add('visible');
     visor?.destruir();
-    visor = mostrarMalla($('visor'), res.malla, { modo: 'alambre' });
-    marcarModo('alambre');
+    visor = mostrarMalla($('visor'), res.malla, { modo: 'color' });
+    marcarModo('color');
     mostrar(`Malla lista con ${fotos.length} fotos` + (res.focal.estimada ? '' : ' · <span class="meh">no pude calcular bien el lente; toma fotos más inclinadas</span>'));
   } catch (e) {
     mostrar('<span class="malo">No pude crear la malla: ' + e.message + '</span>');

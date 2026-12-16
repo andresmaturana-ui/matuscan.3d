@@ -5,7 +5,7 @@ import { OrbitControls } from './vendor/three/OrbitControls.js';
 /**
  * Muestra una malla { vertices: [[x,y,z]], caras: [[a,b,c,d]] } (mm, Z arriba)
  * dentro de `contenedor`. Devuelve { setModo(modo), destruir() }.
- * modo: 'alambre' | 'rayos-x' | 'solido'
+ * modo: 'color' | 'alambre' | 'rayos-x' | 'solido'
  */
 export function mostrarMalla(contenedor, malla, opciones = {}) {
   const ancho = contenedor.clientWidth || 640;
@@ -38,10 +38,18 @@ export function mostrarMalla(contenedor, malla, opciones = {}) {
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  if (malla.colores) {
+    const col = new Float32Array(malla.colores.length * 3);
+    malla.colores.forEach((c, i) => { col[i * 3] = c[0]; col[i * 3 + 1] = c[1]; col[i * 3 + 2] = c[2]; });
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    // los colores vienen de fotos (sRGB): three los quiere lineales
+    const c = new THREE.Color();
+    for (let i = 0; i < col.length; i += 3) { c.setRGB(col[i], col[i + 1], col[i + 2], THREE.SRGBColorSpace); col[i] = c.r; col[i + 1] = c.g; col[i + 2] = c.b; }
+  }
   geo.setIndex(tri);
   geo.computeVertexNormals();
   const solido = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
-    color: 0x8fb3ff, roughness: 0.7, metalness: 0.0, side: THREE.DoubleSide,
+    color: 0xd0d4da, roughness: 0.7, metalness: 0.0, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1
   }));
   const geoLineas = new THREE.BufferGeometry();
@@ -80,15 +88,17 @@ export function mostrarMalla(contenedor, malla, opciones = {}) {
   controles.enableDamping = true;
   controles.update();
 
+  // 'color':   superficie con los colores de las fotos
   // 'alambre': solo las líneas que se ven de frente (como un dibujo técnico)
   // 'rayos-x': todas las líneas, también las de atrás
-  // 'solido':  superficie sombreada
+  // 'solido':  superficie sombreada gris
+  const conColor = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
   const fondo = new THREE.MeshBasicMaterial({ color: 0x101418, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   const sombreado = solido.material;
   function setModo(modo) {
     solido.visible = modo !== 'rayos-x';
-    solido.material = modo === 'solido' ? sombreado : fondo;
-    alambre.visible = modo !== 'solido';
+    solido.material = modo === 'solido' ? sombreado : modo === 'color' && malla.colores ? conColor : fondo;
+    alambre.visible = modo === 'alambre' || modo === 'rayos-x';
   }
   setModo(opciones.modo || 'alambre');
 
