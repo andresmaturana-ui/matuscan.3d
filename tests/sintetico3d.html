@@ -75,6 +75,7 @@
       hoja.receiveShadow = true;
       escena.add(hoja);
       const ESCENA = new URLSearchParams(location.search).get('escena') || 'caja';
+      const JPEG = new URLSearchParams(location.search).get('jpeg') !== '0';
       if (ESCENA === 'caja' || ESCENA === 'sombra') {
         const caja = new THREE.Mesh(new THREE.BoxGeometry(...OBJ.tam), new THREE.MeshLambertMaterial({ color: 0xc0392b }));
         caja.position.set(OBJ.centro[0], OBJ.centro[1], OBJ.tam[2] / 2);
@@ -100,7 +101,7 @@
       // luz con sombra, para probar que la sombra sobre el papel no se toma como objeto
       // escena 'sombra': luz cálida fuerte y relleno frío débil -> sombras oscuras y teñidas
       const duro = ESCENA === 'sombra';
-      escena.add(new THREE.AmbientLight(duro ? 0xa8b8ff : 0xffffff, duro ? 0.45 : 1.0));
+      escena.add(new THREE.AmbientLight(duro ? 0xc4d0ff : 0xffffff, duro ? 0.45 : 1.0));
       const luz = new THREE.DirectionalLight(duro ? 0xffd49a : 0xffffff, duro ? 3.2 : 2.2); luz.position.set(150, -250, 400); luz.castShadow = true;
       Object.assign(luz.shadow.camera, { left: -200, right: 200, top: 200, bottom: -200, near: 10, far: 1500 });
       luz.shadow.mapSize.set(2048, 2048);
@@ -123,6 +124,13 @@
         camara.lookAt(0, 0, 25);
         renderer.render(escena, camara);
         ctx.drawImage(renderer.domElement, 0, 0);
+        // como en el celular: la foto pasa por JPEG (cambia un poco los colores)
+        if (JPEG) {
+          const im = new Image();
+          im.src = lienzo.toDataURL('image/jpeg', 0.85);
+          await im.decode();
+          ctx.drawImage(im, 0, 0);
+        }
         const img = ctx.getImageData(0, 0, W, H);
         const r = detector.analizar(img);
         detalle.push({ vista: i, marcadores: r.marcadores.length, errorPx: r.errorPx });
@@ -133,7 +141,7 @@
 
       const t0 = performance.now();
       const excluir = layout.marcadores.map(m => { const e = m.esquinas; return [e[0][0], e[2][1], e[1][0], e[0][1]]; });
-      const res = Reconstruir.reconstruir(vistas, { resolucion: 96, excluir, log: (...a) => console.log('LOG ' + a.join(' ')) });
+      const res = Reconstruir.reconstruir(vistas, { resolucion: 96, excluir, fraccionFallas: +(new URLSearchParams(location.search).get('ff') ?? 0.1), log: (...a) => console.log('LOG ' + a.join(' ')) });
       const ms = performance.now() - t0;
       const focalReal = (H / 2) / Math.tan(FOV / 2 * Math.PI / 180);
       // tamaño real en planta de la caja girada

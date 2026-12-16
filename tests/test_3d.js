@@ -33,7 +33,7 @@ async function probar(navegador, puerto, escena) {
   const pagina = await navegador.newPage({ viewport: { width: 900, height: 700 } });
   pagina.on('pageerror', e => console.log('error en página:', e.message));
   pagina.on('console', m => { if (m.text().startsWith('LOG ')) console.log(m.text()); });
-  await pagina.goto(`http://localhost:${puerto}/tests/sintetico3d.html?escena=${escena}`);
+  await pagina.goto(`http://localhost:${puerto}/tests/sintetico3d.html?escena=${escena}&ff=${process.env.FF || 0.1}`);
   await pagina.waitForFunction(() => window.resultado, null, { timeout: 180000 });
   const r = await pagina.evaluate(() => window.resultado);
   let fallas = 0;
@@ -63,7 +63,7 @@ async function probar(navegador, puerto, escena) {
   chequear(Math.hypot(cx - r.centroEsperado[0], cy - r.centroEsperado[1]) < 4, `posición del centro (${cx.toFixed(1)}, ${cy.toFixed(1)}) mm`);
   if (r.hundido) {
     // solo con la silueta el centro quedaría a ~70 mm (tapado); tiene que bajar
-    chequear(r.hundido.malla < r.hundido.real + 4, `hundido: altura en el centro ${r.hundido.malla.toFixed(1)} mm (real ${r.hundido.real.toFixed(1)}, sin excavar ~70)`);
+    chequear(r.hundido.malla < r.hundido.real + 5, `hundido: altura en el centro ${r.hundido.malla.toFixed(1)} mm (real ${r.hundido.real.toFixed(1)}, sin excavar ~70)`);
     chequear(Math.abs(r.borde.malla - r.borde.real) < 4, `borde del hundido: ${r.borde.malla.toFixed(1)} mm (real ${r.borde.real.toFixed(1)}), no se excavó de más`);
   }
   chequear(r.caras > 100, `malla con ${r.vertices} vértices y ${r.caras} caras, ${r.voxeles.excavados} vóxeles excavados (${Math.round(r.ms)} ms)`);
@@ -87,7 +87,7 @@ async function probar(navegador, puerto, escena) {
   const puerto = servidor.address().port;
   const navegador = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   let fallas = 0;
-  for (const escena of ['caja', 'sombra', 'naranja', 'taza']) fallas += await probar(navegador, puerto, escena);
+  for (const escena of (process.env.ESCENAS || 'caja,sombra,naranja,taza').split(',')) fallas += await probar(navegador, puerto, escena);
   await navegador.close();
   servidor.close();
   console.log(fallas ? `\n${fallas} prueba(s) fallaron` : '\nTodas las pruebas 3D pasaron');

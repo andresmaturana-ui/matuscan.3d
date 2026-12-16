@@ -319,6 +319,7 @@
   // mismo tono que una sombra) no desaparece.
   function esObjeto(l, s, papel, r, g, b, tono, sombras) {
     if (l >= 0.72 * papel && s < 0.28) return 0;
+    if (s > 0.45) return 1;                              // con color fuerte: siempre objeto
     var t = r + g + b + 1;
     var dt = Math.abs(r / t - tono[0]) + Math.abs(g / t - tono[1]) + Math.abs(b / t - tono[2]);
     if (l >= 0.22 * papel && dt < 0.06) return 3;        // ¿sombra sobre el papel?
@@ -386,7 +387,7 @@
             var x = -R + (ix + 0.5) * paso;
             if (x * x + y * y > R * R) continue;
             var fallas = 0, vistos = 0;
-            for (var k = 0; k < camaras.length && fallas <= tolerancia; k++) {
+            for (var k = 0; k < camaras.length; k++) {
               var cam = camaras[k], m = cam.mascara;
               var p = proyectar(cam.pose, [x, y, z]);
               if (p[2] <= 0) continue;
@@ -398,7 +399,7 @@
               if (!val || (!oscuro && (val === 5 || val === 6))) fallas++;
               else if (val === 6) vistos--;     // modo oscuro: la mesa no opina
             }
-            if (fallas <= tolerancia && vistos >= minVistos) ocup[(iz * ny + iy) * nx + ix] = 1;
+            if (fallas <= Math.max(tolerancia, Math.floor((opciones.fraccionFallas != null ? opciones.fraccionFallas : 0.1) * vistos)) && vistos >= minVistos) ocup[(iz * ny + iy) * nx + ix] = 1;
           }
         }
       }
@@ -413,6 +414,8 @@
     var modoOscuro = llenosNormal < 3000 / (paso * paso * paso);
     if (modoOscuro) tallar(true);
     if (opciones.log) opciones.log('volumen', llenosNormal, modoOscuro ? 'modo oscuro' : '');
+    var piezas = quedarseConPrincipal(ocup, nx, ny, nz);
+    if (opciones.log) opciones.log('piezas', piezas);
     var excavados = 0;
     if (opciones.excavar !== false) {
       excavados = excavar(ocup, nx, ny, nz, [-R, -R, 0], paso, camaras, vistas, opciones);
@@ -689,6 +692,29 @@
       var D = cam.mascara.datos;
       for (var i = 0; i < D.length; i++) { if (D[i] === 4) D[i] = 1; else if (D[i] === 3) D[i] = 5; }
     });
+  }
+
+  /**
+   * Deja la pieza más grande (y las que sean al menos un 15 % de ella): los
+   * pedacitos sueltos suelen ser errores de alguna foto. Devuelve cuántas piezas había.
+   */
+  function quedarseConPrincipal(ocup, nx, ny, nz) {
+    var et = new Int32Array(ocup.length), tam = [0], pila = [], n = 0, nxy = nx * ny;
+    for (var i = 0; i < ocup.length; i++) {
+      if (!ocup[i] || et[i]) continue;
+      n++; tam.push(0); et[i] = n; pila.push(i);
+      while (pila.length) {
+        var j = pila.pop(); tam[n]++;
+        var x = j % nx, y = ((j / nx) | 0) % ny, z = (j / nxy) | 0;
+        var vec = [x > 0 ? j - 1 : -1, x < nx - 1 ? j + 1 : -1, y > 0 ? j - nx : -1, y < ny - 1 ? j + nx : -1, z > 0 ? j - nxy : -1, z < nz - 1 ? j + nxy : -1];
+        for (var k = 0; k < 6; k++) { var q = vec[k]; if (q >= 0 && ocup[q] && !et[q]) { et[q] = n; pila.push(q); } }
+      }
+    }
+    if (n <= 1) return n;
+    var mayor = 0;
+    for (var c = 1; c <= n; c++) mayor = Math.max(mayor, tam[c]);
+    for (i = 0; i < ocup.length; i++) if (ocup[i] && tam[et[i]] < 0.15 * mayor) ocup[i] = 0;
+    return n;
   }
 
   function contar(a) { var c = 0; for (var i = 0; i < a.length; i++) if (a[i] > 0.5) c++; return c; }

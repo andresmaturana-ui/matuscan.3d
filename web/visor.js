@@ -10,7 +10,10 @@ import { OrbitControls } from './vendor/three/OrbitControls.js';
 export function mostrarMalla(contenedor, malla, opciones = {}) {
   const ancho = contenedor.clientWidth || 640;
   const alto = contenedor.clientHeight || 480;
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  const log = opciones.log || (() => {});
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });   // lanza error si no hay WebGL
+  renderer.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); log('ERROR: el celular cerró el visor 3D (WebGL perdido)'); });
+  log('visor 3D:', ancho + 'x' + alto, 'px,', malla.vertices.length, 'vértices');
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(ancho, alto);
   contenedor.innerHTML = '';

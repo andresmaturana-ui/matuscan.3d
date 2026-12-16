@@ -1,6 +1,6 @@
 /* matuscan.3d - captura de fotos alrededor del objeto y creación de la malla 3D. */
-import { mostrarMalla } from './visor.js';
-import { guardarEscaneo, listarEscaneos, leerEscaneo, borrarEscaneo, zipEscaneo, descargar } from './guardar.js';
+import { mostrarMalla } from './visor.js?v=2026.12.16-8';
+import { guardarEscaneo, listarEscaneos, leerEscaneo, borrarEscaneo, zipEscaneo, descargar } from './guardar.js?v=2026.12.16-8';
 
 const ANCHO_PROCESO = 800;     // px: tamaño con que se guardan y analizan las fotos
 // Tres vueltas: baja (casi a ras de mesa), media e "desde arriba".
@@ -27,6 +27,19 @@ let visor = null, ultimaMalla = null, actual = null;   // actual = escaneo guard
 const layoutListo = fetch('../pad/pad_layout.json').then(r => r.json()).then(l => { layout = l; detector = Pad.crearDetector(l); });
 
 function mostrar(html) { $('estado').innerHTML = html; }
+
+// ---------------- registro en pantalla ----------------
+const t0Registro = performance.now();
+function log(...partes) {
+  const linea = `[${((performance.now() - t0Registro) / 1000).toFixed(1)}s] ` + partes.map(p => typeof p === 'string' ? p : JSON.stringify(p)).join(' ');
+  const r = $('registro');
+  r.textContent += linea + '\n';
+  if (r.textContent.length > 20000) r.textContent = r.textContent.slice(-15000);
+  console.log(linea);
+}
+window.addEventListener('error', e => { log('ERROR', e.message, (e.filename || '').split('/').pop() + ':' + e.lineno); $('diag').open = true; });
+window.addEventListener('unhandledrejection', e => { log('ERROR (promesa)', String(e.reason && (e.reason.stack || e.reason.message) || e.reason)); $('diag').open = true; });
+log('versión', document.getElementById('version')?.textContent, navigator.userAgent);
 /** Aviso grande justo bajo "Crear malla 3D" (tipo: 'error' | 'info' | null para ocultar). */
 function avisar(html, tipo = 'error') {
   const a = $('aviso');
@@ -69,9 +82,10 @@ $('btnCamara').onclick = async () => {
   }
 };
 
+let pausa = false;   // mientras se crea la malla no se analiza la cámara
 function cuadro() {
   if (!enVivo) return;
-  if (video.videoWidth) {
+  if (video.videoWidth && !pausa) {
     const w = video.videoWidth, h = video.videoHeight;
     if (lienzo.width !== w) { lienzo.width = capa.width = w; lienzo.height = capa.height = h; }
     ctx.drawImage(video, 0, 0);
@@ -122,6 +136,7 @@ function guardar(r, completa) {
     fotos.forEach(ft => { const p = Reconstruir.pose(ft.H, f, w, h); ft.azimut = p.azimut; ft.elevacion = p.elevacion; });
   }
   $('btnMalla').disabled = fotos.length < MIN_FOTOS;
+  if (fotos.length === MIN_FOTOS) log('ya hay', MIN_FOTOS, 'fotos: se puede crear la malla');
   dibujarCobertura();
   if (navigator.vibrate) navigator.vibrate(30);
 }
@@ -254,28 +269,43 @@ function actualizarEstado(r) {
 
 // ---------------- malla ----------------
 $('btnMalla').onclick = async () => {
-  if (fotos.length < MIN_FOTOS) return;
+  log('tocaste Crear malla 3D con', fotos.length, 'fotos');
+  if (fotos.length < MIN_FOTOS) { avisar(`Faltan fotos: hay ${fotos.length} y se necesitan al menos ${MIN_FOTOS}.`); return; }
   mostrar('Creando la malla 3D… en el celular puede tardar entre 10 y 30 segundos.');
   avisar('Creando la malla 3D… puede tardar entre 10 y 30 segundos. No cierres la página.', 'info');
   $('btnMalla').disabled = true;
-  await new Promise(res => setTimeout(res, 50));
+  pausa = true;
+  // dejar que el celular dibuje el aviso antes del cálculo pesado
+  await new Promise(res => requestAnimationFrame(() => setTimeout(res, 80)));
   try {
-    const res = Reconstruir.reconstruir(fotos.map(f => ({ imagen: f.imagen, H: f.H })), { resolucion: 96, excluir: layout.marcadores.map(m => { const e = m.esquinas; return [e[0][0], e[2][1], e[1][0], e[0][1]]; }) });
+    const t = performance.now();
+    log('crear malla:', fotos.length, 'fotos de', fotos[0].imagen.width + 'x' + fotos[0].imagen.height);
+    const res = Reconstruir.reconstruir(fotos.map(f => ({ imagen: f.imagen, H: f.H })), {
+      resolucion: 96, log: (...a) => log('  ', ...a),
+      excluir: layout.marcadores.map(m => { const e = m.esquinas; return [e[0][0], e[2][1], e[1][0], e[0][1]]; })
+    });
+    const caja = Reconstruir.caja(res.malla);
+    log('malla:', res.malla.caras.length, 'caras,', res.voxeles.llenos, 'vóxeles, lente', Math.round(res.focal.f), res.focal.estimada ? '(estimado)' : '(típico)',
+      'modo oscuro', res.modoOscuro, 'medidas', caja.tam.map(v => Math.round(v)), 'en', Math.round(performance.now() - t), 'ms');
     if (!res.malla.caras.length) throw new Error('No quedó nada del objeto. Puede pasar si el objeto es blanco, o del mismo color que la mesa. Prueba con una mesa de otro color y activa "Ver lo que detecta": el objeto debería salir en rosado.');
     avisar(res.modoOscuro ? 'El objeto es oscuro y la app lo confundió con sombra, así que lo armé de nuevo con más cuidado. Puede traer un poco de sombra pegada en la base. Para mejorarlo, usa luz pareja y una mesa de color claro (no blanca).' : null, 'info');
     mostrarEnVisor(res.malla);
     try {
       actual = await guardarEscaneo({ fotos, res });
+      log('guardado en el celular:', actual.id);
       refrescarLista();
     } catch (e) {
       actual = null;
-      console.warn('No se pudo guardar', e);
+      log('no se pudo guardar:', String(e && e.message || e));
     }
     mostrar((actual ? 'Guardado en "Mis escaneos". ' : '<span class="meh">No se pudo guardar en el celular.</span> ') + `Malla lista con ${fotos.length} fotos` + (res.focal.estimada ? '' : ' · <span class="meh">no pude calcular bien el lente; toma fotos más inclinadas</span>'));
   } catch (e) {
+    log('ERROR al crear la malla:', String(e && (e.stack || e.message) || e));
+    $('diag').open = true;
     mostrar('<span class="malo">No pude crear la malla: ' + e.message + '</span>');
-    avisar('<b>No pude crear la malla.</b><br>' + e.message);
+    avisar('<b>No pude crear la malla.</b><br>' + e.message + '<br><small>Abre "Registro" más abajo y mándame una captura.</small>');
   }
+  pausa = false;
   $('btnMalla').disabled = fotos.length < MIN_FOTOS;
 };
 
@@ -285,8 +315,50 @@ function mostrarEnVisor(malla) {
   $('medidas').textContent = `Medidas aprox.: ${caja.tam[0].toFixed(0)} × ${caja.tam[1].toFixed(0)} × ${Math.max(0, caja.max[2]).toFixed(0)} mm · ${malla.caras.length} caras`;
   $('panel3d').classList.add('visible');
   visor?.destruir();
-  visor = mostrarMalla($('visor'), malla, { modo: 'color' });
+  try {
+    visor = mostrarMalla($('visor'), malla, { modo: 'color', log });
+  } catch (e) {
+    log('visor 3D (WebGL) falló, uso el visor simple:', String(e && e.message || e));
+    visor = visorSimple($('visor'), malla);
+  }
   marcarModo('color');
+}
+
+/**
+ * Visor de respaldo sin WebGL: dibuja las aristas en un canvas 2D y se gira
+ * arrastrando el dedo. Se usa si el celular no puede crear el visor 3D.
+ */
+function visorSimple(cont, malla) {
+  cont.innerHTML = '';
+  const c = document.createElement('canvas'), dpr = Math.min(2, window.devicePixelRatio || 1);
+  c.style.width = '100%'; c.style.height = '100%'; cont.appendChild(c);
+  const W = cont.clientWidth || 360, H = cont.clientHeight || 400;
+  c.width = W * dpr; c.height = H * dpr;
+  const g = c.getContext('2d');
+  const caja = Reconstruir.caja(malla), cen = [0, 1, 2].map(i => (caja.min[i] + caja.max[i]) / 2);
+  const esc = 0.8 * Math.min(c.width, c.height) / Math.max(...caja.tam, 1);
+  const aristas = [];
+  malla.caras.forEach(f => { for (let i = 0; i < 4; i++) { const a = f[i], b = f[(i + 1) % 4]; if (a < b) aristas.push(a, b); } });
+  let az = -0.9, el = 0.5;
+  function dibujar() {
+    g.fillStyle = '#101418'; g.fillRect(0, 0, c.width, c.height);
+    g.strokeStyle = '#4cd9ff'; g.lineWidth = 1; g.beginPath();
+    const ca = Math.cos(az), sa = Math.sin(az), ce = Math.cos(el), se = Math.sin(el);
+    const P = malla.vertices.map(v => {
+      const x = v[0] - cen[0], y = v[1] - cen[1], z = v[2] - cen[2];
+      const xr = ca * x - sa * y, yr = sa * x + ca * y;
+      return [c.width / 2 + esc * xr, c.height / 2 - esc * (ce * z - se * yr)];
+    });
+    for (let i = 0; i < aristas.length; i += 2) { const a = P[aristas[i]], b = P[aristas[i + 1]]; g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); }
+    g.stroke();
+  }
+  let ult = null;
+  c.addEventListener('pointerdown', e => { ult = [e.clientX, e.clientY]; c.setPointerCapture(e.pointerId); });
+  c.addEventListener('pointermove', e => { if (!ult) return; az += (e.clientX - ult[0]) * 0.01; el = Math.max(-1.5, Math.min(1.5, el + (e.clientY - ult[1]) * 0.01)); ult = [e.clientX, e.clientY]; dibujar(); });
+  c.addEventListener('pointerup', () => { ult = null; });
+  c.style.touchAction = 'none';
+  dibujar();
+  return { setModo() {}, destruir() { cont.innerHTML = ''; } };
 }
 
 // ---------------- mis escaneos ----------------
@@ -351,3 +423,4 @@ $('btnNuevo').onclick = nuevoEscaneo;
 $('btnZip').onclick = () => bajarZip(actual);
 refrescarLista();
 dibujarCobertura();
+window.matuscan = { fotos: () => fotos, layout: () => layout };   // para diagnóstico desde la consola
