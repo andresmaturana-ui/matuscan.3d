@@ -41,7 +41,7 @@ function versionApp() {
   return (typeof document !== 'undefined' && document.getElementById('version')?.textContent.trim()) || '?';
 }
 
-export async function guardarEscaneo({ nombre, fotos, res }) {
+export async function guardarEscaneo({ nombre, fotos, res, metodo }) {
   const ancho = fotos[0].imagen.width, alto = fotos[0].imagen.height;
   const jpgs = [], completas = [];
   for (const f of fotos) {
@@ -53,6 +53,7 @@ export async function guardarEscaneo({ nombre, fotos, res }) {
   const registro = {
     id: Date.now().toString(36),
     versionApp: versionApp(),
+    metodo: metodo || 'clasico',
     fecha: new Date().toISOString(),
     nombre: nombre || 'Escaneo ' + new Date().toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' }),
     ancho, alto,
@@ -155,6 +156,18 @@ export async function zipEscaneo(reg, layout) {
     })
   }, null, 1) });
   archivos.push({ nombre: 'malla.obj', datos: Reconstruir.aOBJ(reg.malla) });
+  // copia exacta de lo que usó la app (fotos chicas en base64 + H), para repetir
+  // la malla igual. Va en un solo .json para que Colab no la tome como otro objeto.
+  const fotosApp = [];
+  for (const b of reg.fotos) {
+    const u8 = new Uint8Array(await b.arrayBuffer());
+    let bin = '';
+    for (let k = 0; k < u8.length; k += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(k, k + 0x8000));
+    fotosApp.push(btoa(bin));
+  }
+  archivos.push({ nombre: 'app_datos.json', datos: JSON.stringify({ version_app: reg.versionApp || '?', metodo: reg.metodo || '?',
+    ancho: reg.ancho, alto: reg.alto, focal: reg.focal, Hs: reg.Hs, medidas_mm: reg.medidas, rehecho: reg.rehecho || null,
+    fotos_jpeg_base64: fotosApp }) });
   if (layout) archivos.push({ nombre: 'pad_layout.json', datos: JSON.stringify(layout, null, 1) });
   archivos.push({ nombre: 'LEEME.txt', datos: `Escaneo "${reg.nombre}" (${reg.fecha}) hecho con matuscan.3d ${reg.versionApp || ''}.\n\n` +
     'fotos/          fotos en resolución completa (JPEG)\n' +
@@ -162,7 +175,8 @@ export async function zipEscaneo(reg, layout) {
     'camaras.json    lente K y pose de cada foto (mm, convención OpenCV)\n' +
     'transforms.json mismas poses en formato NeRF / nerfstudio (metros, OpenGL)\n' +
     'malla.obj       malla de la app, en mm, con color por vértice\n' +
-    'pad_layout.json posición de los marcadores del pad\n' });
+    'pad_layout.json posición de los marcadores del pad\n' +
+    'app_datos.json fotos chicas y datos exactos con que la app hizo la malla\n' });
   return crearZip(archivos);
 }
 
@@ -191,6 +205,7 @@ export async function rehacerEscaneo(reg, motor, opciones) {
   reg.medidas = [caja.tam[0], caja.tam[1], Math.max(0, caja.max[2])];
   reg.rehecho = new Date().toISOString();
   reg.versionApp = versionApp();
+  reg.metodo = motor === Reconstruir ? 'nuevo' : 'clasico';
   await tx('readwrite', s => s.put(reg));
   return reg;
 }

@@ -1,6 +1,6 @@
 /* matuscan.3d - captura de fotos alrededor del objeto y creación de la malla 3D. */
-import { mostrarMalla } from './visor.js?v=2026.12.16-12';
-import { guardarEscaneo, listarEscaneos, leerEscaneo, borrarEscaneo, zipEscaneo, descargar, rehacerEscaneo } from './guardar.js?v=2026.12.16-12';
+import { mostrarMalla } from './visor.js?v=2026.12.16-13';
+import { guardarEscaneo, listarEscaneos, leerEscaneo, borrarEscaneo, zipEscaneo, descargar, rehacerEscaneo } from './guardar.js?v=2026.12.16-13';
 
 const ANCHO_PROCESO = 800;     // px: tamaño con que se guardan y analizan las fotos
 // Tres vueltas: baja (casi a ras de mesa), media e "desde arriba".
@@ -313,7 +313,7 @@ $('btnMalla').onclick = async () => {
     avisar(res.modoOscuro ? 'El objeto es oscuro y la app lo confundió con sombra, así que lo armé de nuevo con más cuidado. Puede traer un poco de sombra pegada en la base. Para mejorarlo, usa luz pareja y una mesa de color claro (no blanca).' : null, 'info');
     mostrarEnVisor(res.malla);
     try {
-      actual = await guardarEscaneo({ fotos, res });
+      actual = await guardarEscaneo({ fotos, res, metodo });
       log('guardado en el celular:', actual.id);
       refrescarLista();
     } catch (e) {
