@@ -37,6 +37,22 @@ de un color parejo sin dibujo no se pueden excavar, y los brillos fuertes confun
 - **Descargar ZIP**: `fotos/` en resolución completa, `escaneo.json` (formato del notebook de Colab: H pad→pixel
   por foto y focal en px), `camaras.json` (K, R, t en mm, OpenCV), `transforms.json` (NeRF/nerfstudio) y `malla.obj`.
 
+## Malla de alta calidad en Google Colab
+
+[![Abrir en Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/andresmaturana-ui/matuscan.3d/blob/main/colab/matuscan_colab.ipynb)
+
+`colab/matuscan_colab.ipynb` arma una malla mucho más detallada usando la GPU gratis de Colab. Acepta el ZIP que
+descarga la app, un video grabado con la cámara normal del celular, o un ZIP con varios de ellos (cada video o
+escaneo sale como un objeto aparte, con su nombre). Pasos: elegir **T4 GPU** en *Entorno de ejecución*, luego
+*Ejecutar todas* y subir el archivo. Al final descarga `.obj`/`.ply` con color y `.stl` para imprimir; con la opción
+*colores para imprimir* además entrega un `.3mf` con una pieza por color y un `.stl` por color.
+
+Cómo funciona (`colab/matuscan_colab.py`): detecta los marcadores del pad con OpenCV y con ellos **calibra el lente**
+(focal y distorsión) y la pose de cada foto en mm; de un video elige los cuadros más nítidos repartidos alrededor del
+objeto. Luego COLMAP (pycolmap) triangula puntos SIFT con esas poses, calcula la profundidad de cada foto
+(PatchMatch en GPU) y las fusiona en una nube densa. Se recorta lo que está sobre la hoja, se tapa la base y se
+cierra la superficie con Poisson. Sin GPU solo sale una versión gruesa (nube dispersa).
+
 ## Página de prueba del pad
 
 `web/index.html` abre la cámara (o una foto), detecta el pad, dibuja la hoja y permite
@@ -55,6 +71,10 @@ tapando marcadores) y verifica que el detector encuentre los marcadores y mida l
 con menos de 0,5 mm de error. Además `tests/test_3d.js` renderiza, con sombras y desde 30 cámaras, una caja roja de 50×40×70 mm con una esfera encima (con luz normal y con luz cálida y sombra fuerte) y una "naranja"
 con textura y un hundido de 10 mm arriba; verifica las medidas (±5 mm) y que el hundido aparezca sin excavar de más. Requiere Playwright con Chromium, `python3` con `numpy` y `pillow`, `pdftoppm` (poppler) y Node.
 
+Notebook de Colab: `python3 tests/test_colab.py <carpeta_con_fotos_de_la_naranja>` (sin GPU) verifica la
+detección del pad, la calibración del lente, que los puntos triangulados caigan sobre la naranja real, y el mallado y
+la separación de colores con una nube densa sintética. Requiere `opencv-python-headless pycolmap trimesh scipy networkx lxml`.
+
 ## Créditos
 
-Detección de marcadores con [js-aruco2](https://github.com/damianofalcioni/js-aruco2) y visor con [three.js](https://threejs.org) (ambos licencia MIT, copia en `web/vendor/`).
+Reconstrucción en Colab con [COLMAP](https://colmap.github.io) (pycolmap, licencia BSD). Detección de marcadores con [js-aruco2](https://github.com/damianofalcioni/js-aruco2) y visor con [three.js](https://threejs.org) (ambos licencia MIT, copia en `web/vendor/`).
