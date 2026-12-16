@@ -126,7 +126,7 @@ export async function zipEscaneo(reg, layout) {
     let datos = new Uint8Array(await blob.arrayBuffer());
     if (blob.type && blob.type !== 'image/jpeg') {
       // fotos subidas en otro formato (png, heic convertido...): pasar a JPEG
-      const bmp = await createImageBitmap(blob), cv = document.createElement('canvas');
+      const bmp = await decodificar(blob), cv = document.createElement('canvas');
       cv.width = bmp.width; cv.height = bmp.height; cv.getContext('2d').drawImage(bmp, 0, 0);
       datos = new Uint8Array(await (await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.93))).arrayBuffer());
     }
@@ -190,11 +190,33 @@ export function descargar(blob, nombre) {
 }
 
 /** Vuelve a crear la malla de un escaneo guardado con el método elegido y la guarda. */
+/**
+ * Decodifica una foto guardada. En iPhone, createImageBitmap a veces no puede
+ * leer un Blob que viene de IndexedDB ("An error occured reading the Blob"):
+ * se copian los bytes a un Blob nuevo y, si aún falla, se usa un <img>.
+ */
+async function decodificar(blob) {
+  const copia = new Blob([await blob.arrayBuffer()], { type: blob.type || 'image/jpeg' });
+  try {
+    return await createImageBitmap(copia);
+  } catch (e) {
+    const url = URL.createObjectURL(copia);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      return img;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+}
+
 export async function rehacerEscaneo(reg, motor, opciones) {
   const vistas = [];
   for (let i = 0; i < reg.fotos.length; i++) {
-    const bmp = await createImageBitmap(reg.fotos[i]);
-    const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+    const bmp = await decodificar(reg.fotos[i]);
+    const c = document.createElement('canvas'); c.width = bmp.naturalWidth || bmp.width; c.height = bmp.naturalHeight || bmp.height;
     const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0);
     vistas.push({ imagen: g.getImageData(0, 0, c.width, c.height), H: reg.Hs[i] });
   }
