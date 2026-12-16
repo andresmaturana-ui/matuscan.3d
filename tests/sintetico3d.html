@@ -85,6 +85,15 @@
         esfera.position.set(OBJ.centro[0], OBJ.centro[1], OBJ.tam[2] + OBJ.esfera * 0.6);
         esfera.castShadow = true;
         escena.add(esfera);
+      } else if (ESCENA === 'taza') {
+        // taza gris oscura lisa (caso difícil: oscura, sin dibujo, del mismo tono que una sombra)
+        const mat = new THREE.MeshLambertMaterial({ color: 0x3c3c3e, side: THREE.DoubleSide });
+        const cuerpo = new THREE.Mesh(new THREE.CylinderGeometry(38, 34, 85, 48, 1, true), mat);
+        cuerpo.rotation.x = Math.PI / 2; cuerpo.position.z = 42.5; cuerpo.castShadow = true;
+        const fondo = new THREE.Mesh(new THREE.CircleGeometry(34, 48), mat); fondo.position.z = 1;
+        const asa = new THREE.Mesh(new THREE.TorusGeometry(16, 4, 12, 24, Math.PI), mat);
+        asa.rotation.set(Math.PI / 2, 0, -Math.PI / 2); asa.position.set(37, 0, 45); asa.castShadow = true;
+        escena.add(cuerpo, fondo, asa);
       } else {
         escena.add(crearNaranja());
       }
@@ -124,7 +133,7 @@
 
       const t0 = performance.now();
       const excluir = layout.marcadores.map(m => { const e = m.esquinas; return [e[0][0], e[2][1], e[1][0], e[0][1]]; });
-      const res = Reconstruir.reconstruir(vistas, { resolucion: 96, excluir });
+      const res = Reconstruir.reconstruir(vistas, { resolucion: 96, excluir, log: (...a) => console.log('LOG ' + a.join(' ')) });
       const ms = performance.now() - t0;
       const focalReal = (H / 2) / Math.tan(FOV / 2 * Math.PI / 180);
       // tamaño real en planta de la caja girada
@@ -133,12 +142,14 @@
       const anchoY = OBJ.tam[0] * Math.sin(g) + OBJ.tam[1] * Math.cos(g);
 
       window.resultado = {
-        ok: true, escena: ESCENA, vistasUsadas: vistas.length, detalle,
+        ok: true, escena: ESCENA, modoOscuro: res.modoOscuro, vistasUsadas: vistas.length, detalle,
         focal: res.focal, focalReal, voxeles: res.voxeles,
         caja: Reconstruir.caja(res.malla),
         vertices: res.malla.vertices.length, caras: res.malla.caras.length, ms
       };
-      if (ESCENA !== 'naranja') {
+      if (ESCENA === 'taza') {
+        Object.assign(window.resultado, { esperado: [38 + 37 + 20, 76, 85], centroEsperado: [(57 - 38) / 2, 0] });
+      } else if (ESCENA !== 'naranja') {
         Object.assign(window.resultado, { esperado: [anchoX, anchoY, OBJ.tam[2] + OBJ.esfera * 1.6], centroEsperado: OBJ.centro });
       } else {
         // altura de la malla en el centro del hundido y en el borde, comparada con la real

@@ -166,22 +166,26 @@
     // Lo que queda fuera de la hoja (la mesa) no sabemos si es objeto o fondo:
     // se marca como 2 ("no sé") y esa foto no opina sobre ese vóxel.
     var Hi = inv3(H), A = HOJA_W / 2 - 1, B = HOJA_H / 2 - 1;
-    var obj = new Uint8Array(n), fuera = new Uint8Array(n), x, y;
+    var obj = new Uint8Array(n), fuera = new Uint8Array(n), duda = new Uint8Array(n), x, y;
     for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
       i = y * w + x;
       var q = aplicarH(Hi, x, y);
       if (q[0] < -A || q[0] > A || q[1] < -B || q[1] > B) { fuera[i] = 1; continue; }
-      obj[i] = esObjeto(lum[i], sat[i], papel, d[i * 4], d[i * 4 + 1], d[i * 4 + 2], tono, sombras) ? 1 : 0;
+      var cls = esObjeto(lum[i], sat[i], papel, d[i * 4], d[i * 4 + 1], d[i * 4 + 2], tono, sombras);
+      obj[i] = cls === 1 ? 1 : 0;
+      if (cls === 3) duda[i] = 1;
     }
     var radio = Math.max(1, Math.round(Math.max(w, h) / 400));
     obj = erosion(obj, w, h, radio);
     obj = dilatacion(obj, w, h, radio);
+    duda = dilatacion(erosion(duda, w, h, radio), w, h, radio);
+    for (i = 0; i < n; i++) if (duda[i] && !obj[i]) obj[i] = 3;
     // Fuera de la hoja: si el color se parece al de la mesa (muestreada justo
     // alrededor de la hoja) es fondo; si no, "no sé" (2).
-    var mesa = colorMesa(img, H, obj, fuera);
+    var mesa = colorMesa(img, H, obj, fuera, Hi);
     for (i = 0; i < n; i++) {
       if (!fuera[i]) continue;
-      obj[i] = mesa[((d[i * 4] >> 4) << 8) | ((d[i * 4 + 1] >> 4) << 4) | (d[i * 4 + 2] >> 4)] ? 0 : 2;
+      obj[i] = mesa[((d[i * 4] >> 4) << 8) | ((d[i * 4 + 1] >> 4) << 4) | (d[i * 4 + 2] >> 4)] ? 6 : 2;   // 6 = mesa
     }
     return { datos: obj, width: w, height: h, papel: papel };
   }
@@ -191,7 +195,7 @@
    * Se quitan los colores que tiene el objeto sobre el círculo, porque el objeto
    * puede tapar el borde de la hoja en algunas fotos.
    */
-  function colorMesa(img, H, obj, fuera) {
+  function colorMesa(img, H, obj, fuera, Hi) {
     var w = img.width, h = img.height, d = img.data, tabla = new Uint8Array(4096), puntos = [], t, k;
     var A = HOJA_W / 2, B = HOJA_H / 2;
     [6, 14, 24].forEach(function (s) {
@@ -211,9 +215,14 @@
     var delObjeto = new Uint32Array(4096), nObj = 0, x, y;
     for (y = 0; y < h; y += 2) for (x = 0; x < w; x += 2) {
       k = y * w + x;
-      if (obj[k] !== 1 || fuera[k]) continue;
+      if (!obj[k] || fuera[k]) continue;          // objeto seguro o dudoso (objeto oscuro)
       var R0 = d[k * 4], G0 = d[k * 4 + 1], B0 = d[k * 4 + 2], M0 = Math.max(R0, G0, B0);
-      if (M0 < 90 && (M0 - Math.min(R0, G0, B0)) < 0.25 * M0 + 8) continue;
+      // el negro de los marcadores no cuenta, salvo dentro del círculo del objeto
+      // (ahí no hay marcadores: un objeto negro o gris oscuro sí cuenta)
+      if (M0 < 90 && (M0 - Math.min(R0, G0, B0)) < 0.25 * M0 + 8) {
+        var qp = aplicarH(Hi, x, y);
+        if (qp[0] * qp[0] + qp[1] * qp[1] > 62 * 62) continue;
+      }
       delObjeto[((d[k * 4] >> 4) << 8) | ((d[k * 4 + 1] >> 4) << 4) | (d[k * 4 + 2] >> 4)]++;
       nObj++;
     }
@@ -304,15 +313,19 @@
    * marco de unos anteojos o los marcadores), es objeto.
    * Limitación: un objeto gris del mismo tono que el papel se confunde con sombra.
    */
+  // Devuelve 0 = papel, 1 = objeto, 3 = "puede ser sombra o un objeto oscuro".
+  // Lo dudoso no borra vóxeles: la sombra se elimina igual porque desde otras
+  // fotos esos vóxeles se ven contra papel iluminado, y un objeto oscuro (del
+  // mismo tono que una sombra) no desaparece.
   function esObjeto(l, s, papel, r, g, b, tono, sombras) {
-    if (l >= 0.72 * papel && s < 0.28) return false;
+    if (l >= 0.72 * papel && s < 0.28) return 0;
     var t = r + g + b + 1;
     var dt = Math.abs(r / t - tono[0]) + Math.abs(g / t - tono[1]) + Math.abs(b / t - tono[2]);
-    if (l >= 0.22 * papel && dt < 0.06) return false;    // sombra sobre el papel
-    if (sombras && l >= 0.15 * papel && l < 0.9 * papel && sombras[binTono(r, g, b)]) return false;  // tono de sombra aprendido
-    if (s > 0.28) return true;
-    if (l >= 0.72 * papel) return false;
-    return true;
+    if (l >= 0.22 * papel && dt < 0.06) return 3;        // ¿sombra sobre el papel?
+    if (sombras && l >= 0.15 * papel && l < 0.9 * papel && sombras[binTono(r, g, b)]) return 3;  // tono de sombra aprendido
+    if (s > 0.28) return 1;
+    if (l >= 0.72 * papel) return 0;
+    return 1;
   }
 
   function morfologia(src, w, h, r, esErosion) {
@@ -355,6 +368,7 @@
     var camaras = vistas.map(function (v) {
       return { pose: pose(v.H, foco.f * v.imagen.width / W, v.imagen.width, v.imagen.height), mascara: mascara(v.imagen, v.H, sombras) };
     });
+    resolverDudas(camaras, vistas);
 
     var nx = N, ny = N, nz = Math.max(8, Math.round(N * Z / (2 * R)));
     var paso = 2 * R / N;
@@ -362,30 +376,43 @@
     var tolerancia = opciones.tolerancia != null ? opciones.tolerancia : (vistas.length >= 12 ? 1 : 0);
     // un vóxel tiene que verse sobre la hoja en buena parte de las fotos
     var minVistos = Math.max(3, Math.ceil((opciones.fraccionVistas || 0.4) * camaras.length));
-    var ix, iy, iz, k;
-    for (iz = 0; iz < nz; iz++) {
-      var z = (iz + 0.5) * paso;
-      for (iy = 0; iy < ny; iy++) {
-        var y = -R + (iy + 0.5) * paso;
-        for (ix = 0; ix < nx; ix++) {
-          var x = -R + (ix + 0.5) * paso;
-          if (x * x + y * y > R * R) continue;
-          var fallas = 0, vistos = 0;
-          for (k = 0; k < camaras.length && fallas <= tolerancia; k++) {
-            var cam = camaras[k], m = cam.mascara;
-            var p = proyectar(cam.pose, [x, y, z]);
-            if (p[2] <= 0) continue;
-            var u = Math.round(p[0]), v = Math.round(p[1]);
-            if (u < 0 || v < 0 || u >= m.width || v >= m.height) continue;
-            var val = m.datos[v * m.width + u];
-            if (val === 2) continue;
-            vistos++;
-            if (!val) fallas++;
+    function tallar(oscuro) {
+      ocup.fill(0);
+      for (var iz = 0; iz < nz; iz++) {
+        var z = (iz + 0.5) * paso;
+        for (var iy = 0; iy < ny; iy++) {
+          var y = -R + (iy + 0.5) * paso;
+          for (var ix = 0; ix < nx; ix++) {
+            var x = -R + (ix + 0.5) * paso;
+            if (x * x + y * y > R * R) continue;
+            var fallas = 0, vistos = 0;
+            for (var k = 0; k < camaras.length && fallas <= tolerancia; k++) {
+              var cam = camaras[k], m = cam.mascara;
+              var p = proyectar(cam.pose, [x, y, z]);
+              if (p[2] <= 0) continue;
+              var u = Math.round(p[0]), v = Math.round(p[1]);
+              if (u < 0 || v < 0 || u >= m.width || v >= m.height) continue;
+              var val = m.datos[v * m.width + u];
+              if (val === 2) continue;
+              vistos++;
+              if (!val || (!oscuro && (val === 5 || val === 6))) fallas++;
+              else if (val === 6) vistos--;     // modo oscuro: la mesa no opina
+            }
+            if (fallas <= tolerancia && vistos >= minVistos) ocup[(iz * ny + iy) * nx + ix] = 1;
           }
-          if (fallas <= tolerancia && vistos >= minVistos) ocup[(iz * ny + iy) * nx + ix] = 1;
         }
       }
+      return contar(ocup);
     }
+    // Si casi no queda nada, probablemente el objeto es oscuro y se confundió
+    // con sombra: se repite tomando lo dudoso como objeto (puede sumar sombra).
+    // Si casi no queda nada (menos de ~3 cm³), el objeto era oscuro y se
+    // confundió con sombra: se repite tomando lo dudoso como objeto. Esa malla
+    // puede traer algo de la sombra pegada en la base, pero no sale vacía.
+    var llenosNormal = tallar(false);
+    var modoOscuro = llenosNormal < 3000 / (paso * paso * paso);
+    if (modoOscuro) tallar(true);
+    if (opciones.log) opciones.log('volumen', llenosNormal, modoOscuro ? 'modo oscuro' : '');
     var excavados = 0;
     if (opciones.excavar !== false) {
       excavados = excavar(ocup, nx, ny, nz, [-R, -R, 0], paso, camaras, vistas, opciones);
@@ -397,7 +424,8 @@
       focal: foco,
       camaras: camaras.map(function (c) { return c.pose; }),
       mascaras: camaras.map(function (c) { return c.mascara; }),
-      voxeles: { nx: nx, ny: ny, nz: nz, paso: paso, llenos: contar(ocup), excavados: excavados }
+      voxeles: { nx: nx, ny: ny, nz: nz, paso: paso, llenos: contar(ocup), excavados: excavados },
+      modoOscuro: modoOscuro
     };
   }
 
@@ -618,6 +646,49 @@
         ? [suma[i * 3] / peso[i] / 255, suma[i * 3 + 1] / peso[i] / 255, suma[i * 3 + 2] / peso[i] / 255]
         : [0.5, 0.5, 0.5]);
     }
+  }
+
+  /**
+   * Decide los píxeles dudosos (3): ¿sombra en el papel u objeto oscuro?
+   * Se baja el píxel al plano de la hoja (punto P) y se mira P en las otras
+   * fotos. Una sombra está pegada al papel: desde otras fotos P se ve oscuro o
+   * tapado, nunca como papel iluminado. Si el píxel era un objeto oscuro, P
+   * (el papel detrás del objeto) se ve iluminado desde otros lados.
+   * Si P nunca se ve iluminado (sombra, o el papel justo bajo el objeto) el
+   * píxel queda como 5 = "probable sombra" y se trata como papel. Un objeto
+   * oscuro con su sombra detrás puede quedar casi entero como 5: para ese caso
+   * reconstruir() reintenta tratando el 5 como objeto (ver modoOscuro).
+   */
+  function resolverDudas(camaras, vistas) {
+    var Hinv = vistas.map(function (v) { return inv3(v.H); });
+    camaras.forEach(function (cam, k) {
+      var m = cam.mascara, w = m.width, h = m.height, D = m.datos, x, y, dx, dy;
+      for (y = 0; y < h; y += 2) for (x = 0; x < w; x += 2) {
+        var i = y * w + x;
+        if (D[i] !== 3) continue;
+        var P = aplicarH(Hinv[k], x, y), papel = 0, vistas2 = 0;
+        for (var j = 0; j < camaras.length; j++) {
+          if (j === k) continue;
+          var mj = camaras[j].mascara, q = aplicarH(vistas[j].H, P[0], P[1]);
+          var u = Math.round(q[0]), v = Math.round(q[1]);
+          if (u < 0 || v < 0 || u >= mj.width || v >= mj.height) continue;
+          var c = mj.datos[v * mj.width + u];
+          if (c === 2 || c === 6) continue;
+          vistas2++;
+          if (c === 0) papel++;
+        }
+        papel = papel >= Math.max(2, 0.35 * vistas2) ? 2 : 0;
+        var val = papel >= 2 ? 4 : 5;            // 4 = objeto, 5 = no se sabe (provisorio)
+        for (dy = 0; dy < 2; dy++) for (dx = 0; dx < 2; dx++) {
+          var ii = (y + dy) * w + x + dx;
+          if (x + dx < w && y + dy < h && D[ii] === 3) D[ii] = val;
+        }
+      }
+    });
+    camaras.forEach(function (cam) {
+      var D = cam.mascara.datos;
+      for (var i = 0; i < D.length; i++) { if (D[i] === 4) D[i] = 1; else if (D[i] === 3) D[i] = 5; }
+    });
   }
 
   function contar(a) { var c = 0; for (var i = 0; i < a.length; i++) if (a[i] > 0.5) c++; return c; }

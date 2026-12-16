@@ -25,6 +25,8 @@
     .botones > * { width: 100%; text-align: center; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; }
     .botones .ancho { grid-column: 1 / -1; }
     .botones button.ancho:not(.sec) { font-size: 18px; min-height: 52px; }
+    #aviso { display: block; background: #3a1d1d; border: 1px solid #ff6b6b; color: #ffd6d6; border-radius: 8px; padding: 10px; font-size: 15px; line-height: 1.4; text-align: left; }
+    #aviso.info { background: #2f2a12; border-color: #ffcc00; color: #fff3c4; }
     .botones .opcion { font-size: 14px; background: #1c1f24; border-radius: 8px; padding: 6px; }
     #estado { padding: 0 14px 10px; font-size: 15px; line-height: 1.5; max-width: 900px; margin: 0 auto; }
     .ok { color: #4cd964; } .malo { color: #ff6b6b; } .meh { color: #ffcc00; }
@@ -60,6 +62,7 @@
     <label class="opcion"><input id="auto" type="checkbox" checked> Fotos automáticas</label>
     <label class="opcion"><input id="verMascara" type="checkbox"> Ver lo que detecta</label>
     <button id="btnMalla" class="ancho" disabled>Crear malla 3D</button>
+    <div id="aviso" class="ancho" hidden></div>
     <button id="btnReiniciar" class="sec ancho">Nuevo escaneo</button>
   </div>
   <div id="estado">Pon el objeto en el círculo del pad y abre la cámara.</div>
@@ -75,7 +78,7 @@
         (inclinado) y una <b>desde arriba</b> (casi encima del objeto). Las fotos se toman solas y el círculo de arriba a la
         derecha se va pintando de verde: el anillo de afuera es la vuelta baja y el del centro, la de arriba.</li>
       <li>Que el pad completo se vea en la foto y que el objeto no se salga de la hoja.</li>
-      <li>Activa <b>Ver lo que detecta</b> para ver en rosado lo que la app toma como objeto. Si la sombra sale rosada, mueve la luz o usa luz más pareja.</li>
+      <li>Activa <b>Ver lo que detecta</b>: en rosado lo que la app toma como objeto y en amarillo lo que podría ser sombra. Si el objeto sale amarillo (objetos oscuros) o la sombra sale rosada, usa luz más pareja y una mesa de otro color.</li>
       <li>Con unas 25 fotos, toca <b>Crear malla 3D</b>. Verás el objeto con sus colores; arriba puedes cambiar a alambre.</li>
     </ol>
   </div>

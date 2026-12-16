@@ -27,6 +27,13 @@ let visor = null, ultimaMalla = null, actual = null;   // actual = escaneo guard
 const layoutListo = fetch('../pad/pad_layout.json').then(r => r.json()).then(l => { layout = l; detector = Pad.crearDetector(l); });
 
 function mostrar(html) { $('estado').innerHTML = html; }
+/** Aviso grande justo bajo "Crear malla 3D" (tipo: 'error' | 'info' | null para ocultar). */
+function avisar(html, tipo = 'error') {
+  const a = $('aviso');
+  if (!html) { a.hidden = true; return; }
+  a.innerHTML = html; a.className = 'ancho' + (tipo === 'info' ? ' info' : ''); a.hidden = false;
+  a.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
 
 function focalActual(w, h) {
   if (fotos.length >= 4) return Reconstruir.estimarFocal(fotos.map(f => f.H), w, h).f;
@@ -172,8 +179,8 @@ function dibujarMascara(r) {
   lienzoMascara.width = m.width; lienzoMascara.height = m.height;
   const c = lienzoMascara.getContext('2d'), img = c.createImageData(m.width, m.height);
   for (let i = 0; i < m.datos.length; i++) {
-    if (m.datos[i] !== 1) continue;
-    img.data[i * 4] = 255; img.data[i * 4 + 1] = 45; img.data[i * 4 + 2] = 149; img.data[i * 4 + 3] = 150;
+    if (m.datos[i] === 1) { img.data[i * 4] = 255; img.data[i * 4 + 1] = 45; img.data[i * 4 + 2] = 149; img.data[i * 4 + 3] = 150; }
+    else if (m.datos[i] === 3) { img.data[i * 4] = 255; img.data[i * 4 + 1] = 204; img.data[i * 4 + 2] = 0; img.data[i * 4 + 3] = 110; }
   }
   c.putImageData(img, 0, 0);
   ctxCapa.drawImage(lienzoMascara, 0, 0, capa.width, capa.height);
@@ -249,11 +256,13 @@ function actualizarEstado(r) {
 $('btnMalla').onclick = async () => {
   if (fotos.length < MIN_FOTOS) return;
   mostrar('Creando la malla 3D… en el celular puede tardar entre 10 y 30 segundos.');
+  avisar('Creando la malla 3D… puede tardar entre 10 y 30 segundos. No cierres la página.', 'info');
   $('btnMalla').disabled = true;
   await new Promise(res => setTimeout(res, 50));
   try {
     const res = Reconstruir.reconstruir(fotos.map(f => ({ imagen: f.imagen, H: f.H })), { resolucion: 96, excluir: layout.marcadores.map(m => { const e = m.esquinas; return [e[0][0], e[2][1], e[1][0], e[0][1]]; }) });
-    if (!res.malla.caras.length) throw new Error('No quedó nada del objeto. Revisa que el objeto no sea blanco y que se vea sobre la hoja.');
+    if (!res.malla.caras.length) throw new Error('No quedó nada del objeto. Puede pasar si el objeto es blanco, o del mismo color que la mesa. Prueba con una mesa de otro color y activa "Ver lo que detecta": el objeto debería salir en rosado.');
+    avisar(res.modoOscuro ? 'El objeto es oscuro y la app lo confundió con sombra, así que lo armé de nuevo con más cuidado. Puede traer un poco de sombra pegada en la base. Para mejorarlo, usa luz pareja y una mesa de color claro (no blanca).' : null, 'info');
     mostrarEnVisor(res.malla);
     try {
       actual = await guardarEscaneo({ fotos, res });
@@ -265,6 +274,7 @@ $('btnMalla').onclick = async () => {
     mostrar((actual ? 'Guardado en "Mis escaneos". ' : '<span class="meh">No se pudo guardar en el celular.</span> ') + `Malla lista con ${fotos.length} fotos` + (res.focal.estimada ? '' : ' · <span class="meh">no pude calcular bien el lente; toma fotos más inclinadas</span>'));
   } catch (e) {
     mostrar('<span class="malo">No pude crear la malla: ' + e.message + '</span>');
+    avisar('<b>No pude crear la malla.</b><br>' + e.message);
   }
   $('btnMalla').disabled = fotos.length < MIN_FOTOS;
 };
@@ -315,6 +325,7 @@ async function bajarZip(reg) {
 
 function nuevoEscaneo() {
   fotos = [];
+  avisar(null);
   actual = null;
   $('btnMalla').disabled = true;
   $('panel3d').classList.remove('visible');

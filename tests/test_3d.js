@@ -32,6 +32,7 @@ const servidor = http.createServer((req, res) => {
 async function probar(navegador, puerto, escena) {
   const pagina = await navegador.newPage({ viewport: { width: 900, height: 700 } });
   pagina.on('pageerror', e => console.log('error en página:', e.message));
+  pagina.on('console', m => { if (m.text().startsWith('LOG ')) console.log(m.text()); });
   await pagina.goto(`http://localhost:${puerto}/tests/sintetico3d.html?escena=${escena}`);
   await pagina.waitForFunction(() => window.resultado, null, { timeout: 180000 });
   const r = await pagina.evaluate(() => window.resultado);
@@ -45,6 +46,15 @@ async function probar(navegador, puerto, escena) {
   chequear(r.vistasUsadas >= 28, `pad detectado en ${r.vistasUsadas}/30 vistas`);
   const errF = Math.abs(r.focal.f - r.focalReal) / r.focalReal * 100;
   chequear(r.focal.estimada && errF < 5, `focal estimada ${r.focal.f.toFixed(0)} px (real ${r.focalReal.toFixed(0)}, error ${errF.toFixed(1)} %)`);
+  if (escena === 'taza') {
+    // taza gris oscura lisa sobre mesa gris: se confunde con sombra y con la mesa.
+    // Lo mínimo: que la malla no salga vacía y tenga la altura de la taza (puede traer sombra).
+    chequear(r.modoOscuro, 'detectó objeto oscuro y reintentó');
+    chequear(r.caras > 1000, `la malla no está vacía (${r.caras} caras)`);
+    chequear(r.caja.tam[2] > 75 && r.caja.tam[2] < 110, `altura ${r.caja.tam[2].toFixed(1)} mm (real 85, puede sumar sombra)`);
+    await pagina.close();
+    return fallas;
+  }
   ['X', 'Y', 'Z'].forEach((eje, i) => {
     const err = r.caja.tam[i] - r.esperado[i];
     chequear(Math.abs(err) < TOL_MM, `tamaño ${eje}: ${r.caja.tam[i].toFixed(1)} mm (real ${r.esperado[i].toFixed(1)}, ${err >= 0 ? '+' : ''}${err.toFixed(1)})`);
@@ -77,7 +87,7 @@ async function probar(navegador, puerto, escena) {
   const puerto = servidor.address().port;
   const navegador = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   let fallas = 0;
-  for (const escena of ['caja', 'sombra', 'naranja']) fallas += await probar(navegador, puerto, escena);
+  for (const escena of ['caja', 'sombra', 'naranja', 'taza']) fallas += await probar(navegador, puerto, escena);
   await navegador.close();
   servidor.close();
   console.log(fallas ? `\n${fallas} prueba(s) fallaron` : '\nTodas las pruebas 3D pasaron');
