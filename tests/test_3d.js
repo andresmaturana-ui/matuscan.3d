@@ -77,7 +77,7 @@ async function probar(navegador, puerto, escena) {
   const puerto = servidor.address().port;
   const navegador = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   let fallas = 0;
-  for (const escena of ['caja', 'naranja']) fallas += await probar(navegador, puerto, escena);
+  for (const escena of ['caja', 'sombra', 'naranja']) fallas += await probar(navegador, puerto, escena);
   await navegador.close();
   servidor.close();
   console.log(fallas ? `\n${fallas} prueba(s) fallaron` : '\nTodas las pruebas 3D pasaron');

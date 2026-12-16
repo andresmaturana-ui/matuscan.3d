@@ -132,7 +132,7 @@
    * El papel es claro y poco saturado; las líneas finas impresas se eliminan
    * con una apertura morfológica.
    */
-  function mascara(img, H) {
+  function mascara(img, H, sombras) {
     var w = img.width, h = img.height, d = img.data, n = w * h;
     var lum = new Float32Array(n), sat = new Float32Array(n), i;
     for (i = 0; i < n; i++) {
@@ -142,17 +142,25 @@
       sat[i] = mx > 0 ? (mx - mn) / mx : 0;
     }
     // brillo del papel: muestras en zonas blancas conocidas del pad
-    var muestras = [];
+    var muestras = [], rgbPapel = [];
     for (var a = 0; a < 360; a += 30) {
       var rad = a * Math.PI / 180;
       [68, 45].forEach(function (rr) {
         var p = aplicarH(H, rr * Math.cos(rad), rr * Math.sin(rad));
         var px = Math.round(p[0]), py = Math.round(p[1]);
-        if (px >= 0 && py >= 0 && px < w && py < h) muestras.push(lum[py * w + px]);
+        if (px >= 0 && py >= 0 && px < w && py < h) { var o = py * w + px; muestras.push(lum[o]); rgbPapel.push([d[o * 4], d[o * 4 + 1], d[o * 4 + 2], lum[o]]); }
       });
     }
     muestras.sort(function (x, y) { return x - y; });
     var papel = muestras.length ? muestras[Math.floor(muestras.length * 0.75)] : 200;
+    // tono del papel (color sin brillo), medido en las muestras claras
+    var tono = [0, 0, 0], nt = 0;
+    rgbPapel.forEach(function (c) {
+      if (c[3] < 0.85 * papel) return;
+      var t = c[0] + c[1] + c[2] + 1;
+      tono[0] += c[0] / t; tono[1] += c[1] / t; tono[2] += c[2] / t; nt++;
+    });
+    tono = nt ? escalar(tono, 1 / nt) : [1 / 3, 1 / 3, 1 / 3];
     var umbral = 0.72 * papel;
 
     // Lo que queda fuera de la hoja (la mesa) no sabemos si es objeto o fondo:
@@ -163,7 +171,7 @@
       i = y * w + x;
       var q = aplicarH(Hi, x, y);
       if (q[0] < -A || q[0] > A || q[1] < -B || q[1] > B) { fuera[i] = 1; continue; }
-      obj[i] = esObjeto(lum[i], sat[i], papel) ? 1 : 0;
+      obj[i] = esObjeto(lum[i], sat[i], papel, d[i * 4], d[i * 4 + 1], d[i * 4 + 2], tono, sombras) ? 1 : 0;
     }
     var radio = Math.max(1, Math.round(Math.max(w, h) / 400));
     obj = erosion(obj, w, h, radio);
@@ -223,15 +231,87 @@
     return tabla;
   }
 
+  function binTono(r, g, b) {
+    var t = r + g + b + 1;
+    return (Math.min(63, Math.floor(r / t * 128)) << 6) | Math.min(63, Math.floor(g / t * 128));
+  }
+
   /**
-   * Papel iluminado: claro y gris. Papel en sombra: más oscuro pero igual de
-   * gris (la sombra no le cambia el color). Lo que tiene color, o es muy oscuro
-   * (como el negro de los marcadores), es objeto.
+   * Aprende el color de las sombras de esta sesión. Una sombra está pegada al
+   * papel: el mismo punto de la hoja se ve oscuro (y del mismo tono) en todas
+   * las fotos. Se mira la hoja fuera del círculo del objeto (donde no puede
+   * haber objeto apoyado), en celdas de 2 mm, evitando los marcadores impresos.
+   * Devuelve una tabla de tonos de sombra (o null si no se ve ninguna sombra).
    */
-  function esObjeto(l, s, papel) {
+  function aprenderSombras(vistas, excluir) {
+    var CEL = 2, A = HOJA_W / 2 - 3, B = HOJA_H / 2 - 3, celdas = [], x, y;
+    for (y = -B; y <= B; y += CEL) for (x = -A; x <= A; x += CEL) {
+      if (x * x + y * y < 66 * 66) continue;
+      var fuera = (excluir || []).some(function (q) { return x > q[0] - 3 && x < q[2] + 3 && y > q[1] - 3 && y < q[3] + 3; });
+      if (!fuera) celdas.push([x, y]);
+    }
+    var info = vistas.map(function (v) {
+      var img = v.imagen, w = img.width, h = img.height, d = img.data;
+      var vals = celdas.map(function (c) {
+        var q = aplicarH(v.H, c[0], c[1]), px = Math.round(q[0]), py = Math.round(q[1]);
+        if (px < 1 || py < 1 || px >= w - 1 || py >= h - 1) return null;
+        var r = 0, g = 0, b = 0;
+        for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) { var k = ((py + dy) * w + px + dx) * 4; r += d[k]; g += d[k + 1]; b += d[k + 2]; }
+        return [r / 9, g / 9, b / 9, (0.299 * r + 0.587 * g + 0.114 * b) / 9];
+      });
+      var ls = vals.filter(Boolean).map(function (c) { return c[3]; }).sort(function (a, b) { return a - b; });
+      return { vals: vals, papel: ls.length ? ls[Math.floor(ls.length * 0.8)] : 200 };
+    });
+    var tabla = new Uint8Array(4096), hallados = 0;
+    celdas.forEach(function (c, ci) {
+      var oscuras = 0, vistas2 = 0, tonos = [];
+      info.forEach(function (inf) {
+        var v = inf.vals[ci];
+        if (!v) return;
+        vistas2++;
+        var rel = v[3] / inf.papel;
+        if (rel < 0.8 && rel > 0.15) { oscuras++; tonos.push(binTono(v[0], v[1], v[2])); }
+      });
+      // sombra: oscura en casi todas las fotos que la ven
+      // (solo se guarda el tono mediano de la celda: en alguna foto el objeto
+      // puede tapar la celda y no queremos aprender el color del objeto)
+      if (vistas2 >= 3 && oscuras >= 0.8 * vistas2) {
+        var rs = tonos.map(function (t) { return t >> 6; }).sort(function (a, b) { return a - b; });
+        var gs = tonos.map(function (t) { return t & 63; }).sort(function (a, b) { return a - b; });
+        var mid = Math.floor(tonos.length / 2);
+        tabla[(rs[mid] << 6) | gs[mid]] = 1;
+        hallados++;
+      }
+    });
+    if (hallados < 5) return null;
+    // ensanchar un poco cada tono
+    var ancha = new Uint8Array(4096);
+    for (var t = 0; t < 4096; t++) {
+      if (!tabla[t]) continue;
+      var r0 = t >> 6, g0 = t & 63;
+      for (var dr = -2; dr <= 2; dr++) for (var dg = -2; dg <= 2; dg++) {
+        var rr = r0 + dr, gg = g0 + dg;
+        if (rr >= 0 && gg >= 0 && rr < 64 && gg < 64) ancha[(rr << 6) | gg] = 1;
+      }
+    }
+    return ancha;
+  }
+
+  /**
+   * Papel iluminado: claro y con el tono del papel. Papel en sombra: más oscuro
+   * pero con el MISMO tono (la sombra baja el brillo, no cambia el color), aunque
+   * la luz sea cálida o fría. Lo que tiene otro tono, o es casi negro (como el
+   * marco de unos anteojos o los marcadores), es objeto.
+   * Limitación: un objeto gris del mismo tono que el papel se confunde con sombra.
+   */
+  function esObjeto(l, s, papel, r, g, b, tono, sombras) {
+    if (l >= 0.72 * papel && s < 0.28) return false;
+    var t = r + g + b + 1;
+    var dt = Math.abs(r / t - tono[0]) + Math.abs(g / t - tono[1]) + Math.abs(b / t - tono[2]);
+    if (l >= 0.22 * papel && dt < 0.06) return false;    // sombra sobre el papel
+    if (sombras && l >= 0.15 * papel && l < 0.9 * papel && sombras[binTono(r, g, b)]) return false;  // tono de sombra aprendido
     if (s > 0.28) return true;
     if (l >= 0.72 * papel) return false;
-    if (s < 0.16 && l >= 0.38 * papel) return false;   // sombra sobre el papel
     return true;
   }
 
@@ -271,8 +351,9 @@
     var W = vistas[0].imagen.width, Hh = vistas[0].imagen.height;
     var foco = opciones.focal ? { f: opciones.focal, estimada: false } : estimarFocal(vistas.map(function (v) { return v.H; }), W, Hh);
 
+    var sombras = opciones.sombras === false ? null : aprenderSombras(vistas, opciones.excluir);
     var camaras = vistas.map(function (v) {
-      return { pose: pose(v.H, foco.f * v.imagen.width / W, v.imagen.width, v.imagen.height), mascara: mascara(v.imagen, v.H) };
+      return { pose: pose(v.H, foco.f * v.imagen.width / W, v.imagen.width, v.imagen.height), mascara: mascara(v.imagen, v.H, sombras) };
     });
 
     var nx = N, ny = N, nz = Math.max(8, Math.round(N * Z / (2 * R)));
@@ -630,7 +711,7 @@
   }
 
   return {
-    estimarFocal: estimarFocal, pose: pose, proyectar: proyectar, mascara: mascara,
+    estimarFocal: estimarFocal, aprenderSombras: aprenderSombras, pose: pose, proyectar: proyectar, mascara: mascara,
     reconstruir: reconstruir, surfaceNets: surfaceNets, aOBJ: aOBJ, caja: caja, normales: normales
   };
 });

@@ -146,8 +146,32 @@ function cargarImagen(archivo) {
 }
 
 // ---------------- dibujo ----------------
+let sombrasCache = null, sombrasN = -1;
+function sombrasActuales() {
+  if (fotos.length < 4) return null;
+  if (sombrasN !== fotos.length) {
+    sombrasCache = Reconstruir.aprenderSombras(fotos, layout.marcadores.map(m => { const e = m.esquinas; return [e[0][0], e[2][1], e[1][0], e[0][1]]; }));
+    sombrasN = fotos.length;
+  }
+  return sombrasCache;
+}
+
+const lienzoMascara = document.createElement('canvas');
+function dibujarMascara(r) {
+  const m = Reconstruir.mascara(r.imagen, r.H, sombrasActuales());
+  lienzoMascara.width = m.width; lienzoMascara.height = m.height;
+  const c = lienzoMascara.getContext('2d'), img = c.createImageData(m.width, m.height);
+  for (let i = 0; i < m.datos.length; i++) {
+    if (m.datos[i] !== 1) continue;
+    img.data[i * 4] = 255; img.data[i * 4 + 1] = 45; img.data[i * 4 + 2] = 149; img.data[i * 4 + 3] = 150;
+  }
+  c.putImageData(img, 0, 0);
+  ctxCapa.drawImage(lienzoMascara, 0, 0, capa.width, capa.height);
+}
+
 function dibujarCapa(r, esc) {
   ctxCapa.clearRect(0, 0, capa.width, capa.height);
+  if (r.H && $('verMascara').checked) dibujarMascara(r);
   const g = Math.max(2, capa.width / 400);
   ctxCapa.lineWidth = g;
   ctxCapa.strokeStyle = '#4cd964';
@@ -218,7 +242,7 @@ $('btnMalla').onclick = async () => {
   $('btnMalla').disabled = true;
   await new Promise(res => setTimeout(res, 50));
   try {
-    const res = Reconstruir.reconstruir(fotos.map(f => ({ imagen: f.imagen, H: f.H })), { resolucion: 96 });
+    const res = Reconstruir.reconstruir(fotos.map(f => ({ imagen: f.imagen, H: f.H })), { resolucion: 96, excluir: layout.marcadores.map(m => { const e = m.esquinas; return [e[0][0], e[2][1], e[1][0], e[0][1]]; }) });
     if (!res.malla.caras.length) throw new Error('No quedó nada del objeto. Revisa que el objeto no sea blanco y que se vea sobre la hoja.');
     ultimaMalla = res.malla;
     const caja = Reconstruir.caja(res.malla);
