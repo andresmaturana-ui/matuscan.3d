@@ -1,6 +1,6 @@
 /* matuscan.3d - captura de fotos alrededor del objeto y creación de la malla 3D. */
-import { mostrarMalla } from './visor.js?v=2026.12.16-10';
-import { guardarEscaneo, listarEscaneos, leerEscaneo, borrarEscaneo, zipEscaneo, descargar, rehacerEscaneo } from './guardar.js?v=2026.12.16-10';
+import { mostrarMalla } from './visor.js?v=2026.12.16-11';
+import { guardarEscaneo, listarEscaneos, leerEscaneo, borrarEscaneo, zipEscaneo, descargar, rehacerEscaneo } from './guardar.js?v=2026.12.16-11';
 
 const ANCHO_PROCESO = 800;     // px: tamaño con que se guardan y analizan las fotos
 // Tres vueltas: baja (casi a ras de mesa), media e "desde arriba".

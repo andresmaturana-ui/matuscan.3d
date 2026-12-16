@@ -33,7 +33,7 @@ async function probar(navegador, puerto, escena) {
   const pagina = await navegador.newPage({ viewport: { width: 900, height: 700 } });
   pagina.on('pageerror', e => console.log('error en página:', e.message));
   pagina.on('console', m => { if (m.text().startsWith('LOG ')) console.log(m.text()); });
-  await pagina.goto(`http://localhost:${puerto}/tests/sintetico3d.html?escena=${escena}&ff=${process.env.FF || 0.1}`);
+  await pagina.goto(`http://localhost:${puerto}/tests/sintetico3d.html?escena=${escena}&metodo=${process.env.METODO || 'nuevo'}${process.env.FF ? '&ff=' + process.env.FF : ''}`);
   await pagina.waitForFunction(() => window.resultado, null, { timeout: 180000 });
   const r = await pagina.evaluate(() => window.resultado);
   let fallas = 0;

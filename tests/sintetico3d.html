@@ -18,6 +18,7 @@
   <script src="../web/vendor/js-aruco2/aruco.js"></script>
   <script src="../web/pad.js"></script>
   <script src="../web/reconstruir.js"></script>
+  <script src="../web/reconstruir_clasico.js"></script>
   <script type="module">
     import * as THREE from 'three';
     import { mostrarMalla } from '../web/visor.js';
@@ -141,7 +142,9 @@
 
       const t0 = performance.now();
       const excluir = layout.marcadores.map(m => { const e = m.esquinas; return [e[0][0], e[2][1], e[1][0], e[0][1]]; });
-      const res = Reconstruir.reconstruir(vistas, { resolucion: 96, excluir, fraccionFallas: +(new URLSearchParams(location.search).get('ff') ?? 0.1), log: (...a) => console.log('LOG ' + a.join(' ')) });
+      const qs = new URLSearchParams(location.search);
+      const metodo = qs.get('metodo') === 'clasico' ? ReconstruirClasico : Reconstruir;
+      const res = metodo.reconstruir(vistas, { resolucion: 96, excluir, fraccionFallas: qs.has('ff') ? +qs.get('ff') : undefined, log: (...a) => console.log('LOG ' + a.join(' ')) });
       const ms = performance.now() - t0;
       const focalReal = (H / 2) / Math.tan(FOV / 2 * Math.PI / 180);
       // tamaño real en planta de la caja girada

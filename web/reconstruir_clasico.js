@@ -264,6 +264,7 @@
    * vistas: [{ imagen: {width,height,data}, H: pad->px en esa imagen }]
    * opciones: { radio (mm), alto (mm), resolucion (vóxeles por lado) }
    */
+  var FRACCION_FALLAS = 0.12;
   function reconstruir(vistas, opciones) {
     opciones = opciones || {};
     var R = opciones.radio || 62, Z = opciones.alto || 130, N = opciones.resolucion || 72;
@@ -279,6 +280,9 @@
     var paso = 2 * R / N;
     var ocup = new Float32Array(nx * ny * nz);
     var tolerancia = opciones.tolerancia != null ? opciones.tolerancia : (vistas.length >= 12 ? 1 : 0);
+    // Con muchas fotos, unas pocas siluetas malas (borde movido, reflejo) no
+    // deben romper el objeto: se perdona hasta esta fracción de las fotos.
+    var fraccionFallas = opciones.fraccionFallas != null ? opciones.fraccionFallas : FRACCION_FALLAS;
     // un vóxel tiene que verse sobre la hoja en buena parte de las fotos
     var minVistos = Math.max(3, Math.ceil((opciones.fraccionVistas || 0.4) * camaras.length));
     var ix, iy, iz, k;
@@ -290,7 +294,8 @@
           var x = -R + (ix + 0.5) * paso;
           if (x * x + y * y > R * R) continue;
           var fallas = 0, vistos = 0;
-          for (k = 0; k < camaras.length && fallas <= tolerancia; k++) {
+          var maxFallas = Math.max(tolerancia, Math.floor(fraccionFallas * camaras.length));
+          for (k = 0; k < camaras.length && fallas <= maxFallas; k++) {
             var cam = camaras[k], m = cam.mascara;
             var p = proyectar(cam.pose, [x, y, z]);
             if (p[2] <= 0) continue;
@@ -301,13 +306,17 @@
             vistos++;
             if (!val) fallas++;
           }
-          if (fallas <= tolerancia && vistos >= minVistos) ocup[(iz * ny + iy) * nx + ix] = 1;
+          if (fallas <= Math.max(tolerancia, Math.floor(fraccionFallas * vistos)) && vistos >= minVistos) ocup[(iz * ny + iy) * nx + ix] = 1;
         }
       }
     }
+    // migas sueltas (ruido de las siluetas): se queda con las piezas grandes
+    quedarseConPrincipal(ocup, nx, ny, nz);
+    rellenarHuecos(ocup, nx, ny, nz);
     var excavados = 0;
     if (opciones.excavar !== false) {
       excavados = excavar(ocup, nx, ny, nz, [-R, -R, 0], paso, camaras, vistas, opciones);
+      if (excavados) quedarseConPrincipal(ocup, nx, ny, nz);
     }
     var malla = surfaceNets(suavizar(ocup, nx, ny, nz), nx, ny, nz, [-R, -R, 0], paso, 0.5);
     if (opciones.color !== false) colorear(malla, camaras, vistas, paso);
@@ -441,6 +450,22 @@
         }
         if (cant >= 3 && suma / cant < umbral) quitar.push(sv);
       });
+      if (opciones.log) {
+        var medidos = 0, malos = 0;
+        candidatos.forEach(function (sv) { if (sv.ncc != null) { medidos++; if (sv.ncc < umbral) malos++; } });
+        opciones.log('excavar capa ' + capa + ': sup=' + sup.length + ' medidos=' + medidos + ' malos=' + malos + ' quitar=' + quitar.length);
+      }
+      // Si en la primera pasada casi toda la superficie "no calza", el problema
+      // no son hundidos sino las fotos (poca textura, desenfoque, pose
+      // imprecisa): excavar ahí rompe el objeto en pedazos. Se deja la silueta.
+      if (capa === 0) {
+        var medidos0 = 0, malos0 = 0;
+        candidatos.forEach(function (sv) { if (sv.ncc != null) { medidos0++; if (sv.ncc < umbral) malos0++; } });
+        if (medidos0 && malos0 > 0.5 * medidos0) {
+          if (opciones.log) opciones.log('excavar: ' + malos0 + ' de ' + medidos0 + ' parches no calzan, no se excava (fotos poco confiables)');
+          break;
+        }
+      }
       if (!quitar.length) break;
       revisar = new Set();
       quitar.forEach(function (sv) {
@@ -455,6 +480,47 @@
     return total;
   }
 
+  /**
+   * Rellena los huecos encerrados dentro del objeto (burbujas por ruido de una
+   * silueta): un vacío al que no se llega desde afuera no puede verse.
+   */
+  function rellenarHuecos(ocup, nx, ny, nz) {
+    var nxy = nx * ny, afuera = new Uint8Array(ocup.length), pila = [], x, y, z, i;
+    function sembrar(j) { if (!ocup[j] && !afuera[j]) { afuera[j] = 1; pila.push(j); } }
+    for (z = 0; z < nz; z++) for (y = 0; y < ny; y++) for (x = 0; x < nx; x++) {
+      if (x === 0 || y === 0 || x === nx - 1 || y === ny - 1 || z === nz - 1) sembrar(z * nxy + y * nx + x);
+    }
+    while (pila.length) {
+      var j = pila.pop();
+      x = j % nx; y = ((j / nx) | 0) % ny; z = (j / nxy) | 0;
+      if (x > 0) sembrar(j - 1); if (x < nx - 1) sembrar(j + 1);
+      if (y > 0) sembrar(j - nx); if (y < ny - 1) sembrar(j + nx);
+      if (z > 0) sembrar(j - nxy); if (z < nz - 1) sembrar(j + nxy);
+    }
+    var n = 0;
+    for (i = 0; i < ocup.length; i++) if (!ocup[i] && !afuera[i]) { ocup[i] = 1; n++; }
+    return n;
+  }
+
+  /** Borra las piezas sueltas mucho más chicas que la principal. */
+  function quedarseConPrincipal(ocup, nx, ny, nz) {
+    var et = new Int32Array(ocup.length), tam = [0], pila = [], n = 0, nxy = nx * ny;
+    for (var i = 0; i < ocup.length; i++) {
+      if (!ocup[i] || et[i]) continue;
+      n++; tam.push(0); et[i] = n; pila.push(i);
+      while (pila.length) {
+        var j = pila.pop(); tam[n]++;
+        var x = j % nx, y = ((j / nx) | 0) % ny, z = (j / nxy) | 0;
+        var vec = [x > 0 ? j - 1 : -1, x < nx - 1 ? j + 1 : -1, y > 0 ? j - nx : -1, y < ny - 1 ? j + nx : -1, z > 0 ? j - nxy : -1, z < nz - 1 ? j + nxy : -1];
+        for (var k = 0; k < 6; k++) { var q = vec[k]; if (q >= 0 && ocup[q] && !et[q]) { et[q] = n; pila.push(q); } }
+      }
+    }
+    if (n <= 1) return n;
+    var mayor = 0;
+    for (var c = 1; c <= n; c++) mayor = Math.max(mayor, tam[c]);
+    for (i = 0; i < ocup.length; i++) if (ocup[i] && tam[et[i]] < 0.15 * mayor) ocup[i] = 0;
+    return n;
+  }
   function luminancia(img) {
     var p = promediar(img), n = p.width * p.height, g = new Float32Array(n);
     for (var i = 0; i < n; i++) g[i] = 0.299 * p.data[i * 4] + 0.587 * p.data[i * 4 + 1] + 0.114 * p.data[i * 4 + 2];

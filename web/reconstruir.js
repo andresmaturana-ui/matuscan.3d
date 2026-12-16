@@ -553,6 +553,17 @@
         }
         if (cant >= 3 && suma / cant < umbral) quitar.push(sv);
       });
+      // Si en la primera pasada casi toda la superficie "no calza", el problema
+      // no son hundidos sino las fotos (poca textura, desenfoque, pose
+      // imprecisa): excavar ahí rompe el objeto en pedazos. Se deja la silueta.
+      if (capa === 0) {
+        var medidos0 = 0, malos0 = 0;
+        candidatos.forEach(function (sv) { if (sv.ncc != null) { medidos0++; if (sv.ncc < umbral) malos0++; } });
+        if (medidos0 && malos0 > 0.5 * medidos0) {
+          if (opciones.log) opciones.log('excavar: ' + malos0 + ' de ' + medidos0 + ' parches no calzan, no se excava (fotos poco confiables)');
+          break;
+        }
+      }
       if (!quitar.length) break;
       revisar = new Set();
       quitar.forEach(function (sv) {
