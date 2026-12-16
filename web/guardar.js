@@ -41,13 +41,27 @@ function versionApp() {
   return (typeof document !== 'undefined' && document.getElementById('version')?.textContent.trim()) || '?';
 }
 
+/**
+ * En iPhone (Safari y Chrome) los Blob guardados en IndexedDB a veces se
+ * pierden ("The object can not be found here"). Por eso las fotos se guardan
+ * como bytes (ArrayBuffer) y se vuelven Blob al leerlas.
+ */
+async function aBytes(blob) {
+  return { bytes: await blob.arrayBuffer(), tipo: blob.type || 'image/jpeg' };
+}
+export function aBlob(x) {
+  if (!x) return null;
+  if (x instanceof Blob) return x;                 // escaneos antiguos
+  return new Blob([x.bytes], { type: x.tipo || 'image/jpeg' });
+}
+
 export async function guardarEscaneo({ nombre, fotos, res, metodo }) {
   const ancho = fotos[0].imagen.width, alto = fotos[0].imagen.height;
   const jpgs = [], completas = [];
   for (const f of fotos) {
-    jpgs.push(await aJpeg(f.imagen));
+    jpgs.push(await aBytes(await aJpeg(f.imagen)));
     const b = f.completa ? await f.completa.blob : null;
-    completas.push(b ? { blob: b, ancho: f.completa.ancho, alto: f.completa.alto } : null);
+    completas.push(b ? { blob: await aBytes(b), ancho: f.completa.ancho, alto: f.completa.alto } : null);
   }
   const caja = Reconstruir.caja(res.malla);
   const registro = {
@@ -119,7 +133,7 @@ export async function zipEscaneo(reg, layout) {
   const info = [];
   for (let i = 0; i < reg.fotos.length; i++) {
     const c = reg.completas?.[i];
-    const blob = c?.blob || reg.fotos[i];
+    const blob = await leerBlob(aBlob(c?.blob) || aBlob(reg.fotos[i]));
     const W = c?.ancho || reg.ancho, Hh = c?.alto || reg.alto;
     const sx = W / reg.ancho, sy = Hh / reg.alto, H = reg.Hs[i];
     info.push({ W, Hh, H: [H[0].map(v => v * sx), H[1].map(v => v * sy), H[2].slice()], s: sx });
@@ -159,8 +173,8 @@ export async function zipEscaneo(reg, layout) {
   // copia exacta de lo que usó la app (fotos chicas en base64 + H), para repetir
   // la malla igual. Va en un solo .json para que Colab no la tome como otro objeto.
   const fotosApp = [];
-  for (const b of reg.fotos) {
-    const u8 = new Uint8Array(await b.arrayBuffer());
+  for (const x of reg.fotos) {
+    const u8 = new Uint8Array(await (await leerBlob(aBlob(x))).arrayBuffer());
     let bin = '';
     for (let k = 0; k < u8.length; k += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(k, k + 0x8000));
     fotosApp.push(btoa(bin));
@@ -195,6 +209,14 @@ export function descargar(blob, nombre) {
  * leer un Blob que viene de IndexedDB ("An error occured reading the Blob"):
  * se copian los bytes a un Blob nuevo y, si aún falla, se usa un <img>.
  */
+async function leerBlob(blob) {
+  try {
+    return new Blob([await blob.arrayBuffer()], { type: blob.type || 'image/jpeg' });
+  } catch (e) {
+    throw new Error('El teléfono borró las fotos guardadas de este escaneo (pasa en iPhone con escaneos de versiones anteriores). Haz un escaneo nuevo: desde esta versión las fotos se guardan de otra forma.');
+  }
+}
+
 async function decodificar(blob) {
   const copia = new Blob([await blob.arrayBuffer()], { type: blob.type || 'image/jpeg' });
   try {
@@ -215,7 +237,7 @@ async function decodificar(blob) {
 export async function rehacerEscaneo(reg, motor, opciones) {
   const vistas = [];
   for (let i = 0; i < reg.fotos.length; i++) {
-    const bmp = await decodificar(reg.fotos[i]);
+    const bmp = await decodificar(await leerBlob(aBlob(reg.fotos[i])));
     const c = document.createElement('canvas'); c.width = bmp.naturalWidth || bmp.width; c.height = bmp.naturalHeight || bmp.height;
     const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0);
     vistas.push({ imagen: g.getImageData(0, 0, c.width, c.height), H: reg.Hs[i] });
