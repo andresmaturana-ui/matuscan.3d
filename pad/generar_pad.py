@@ -28,11 +28,11 @@ from reportlab.pdfgen import canvas
 AQUI = Path(__file__).resolve().parent
 ARUCO_JS = AQUI.parent / "web" / "vendor" / "js-aruco2" / "aruco.js"
 
-VERSION = "carta-v1"
+VERSION = "carta-v2"
 DICCIONARIO = "ARUCO_MIP_36h12"
 HOJA_W = 215.9  # mm (8.5 in)
 HOJA_H = 279.4  # mm (11 in)
-MARGEN = 10.0   # mm, la mayoría de las impresoras no imprime los 4-5 mm del borde
+MARGEN = 16.0   # mm, hay impresoras que no imprimen hasta ~12 mm del borde
 LADO = 30.0     # mm, lado del marcador (incluye su borde negro)
 GRIS = HexColor("#9aa0a6")
 
@@ -49,8 +49,8 @@ def leer_codigos():
 
 def posiciones_marcadores():
     """Centros (mm, coordenadas del pad) de los 10 marcadores del anillo exterior."""
-    cx = HOJA_W / 2 - MARGEN - LADO / 2   # 67.95
-    cy = HOJA_H / 2 - MARGEN - LADO / 2   # 114.7
+    cx = HOJA_W / 2 - MARGEN - LADO / 2
+    cy = HOJA_H / 2 - MARGEN - LADO / 2
     ys_lado = [cy / 3, -cy / 3]           # dos marcadores en cada lado largo
     centros = [
         (-cx, cy), (0.0, cy), (cx, cy),          # fila superior (ids 0,1,2)
@@ -151,7 +151,7 @@ def main():
     c.drawString(ox - 1 * mm, oy + 19 * mm, "Y")
 
     # --- regla de verificación de 100 mm ---
-    ry = -82.0
+    ry = -75.0
     x_ini, _ = a_pagina(-50, ry)
     x_fin, yr = a_pagina(50, ry)
     c.setStrokeColor(black)
@@ -169,13 +169,13 @@ def main():
     # --- textos ---
     c.setFillColor(black)
     c.setFont("Helvetica-Bold", 9)
-    _, ty = a_pagina(0, 92)
+    _, ty = a_pagina(0, 82)
     c.drawCentredString(ox, ty, "matuscan.3d  ·  pad de escaneo")
     c.setFont("Helvetica", 6.5)
     c.setFillColor(GRIS)
-    _, ty = a_pagina(0, 87.5)
+    _, ty = a_pagina(0, 77.5)
     c.drawCentredString(ox, ty, f"{VERSION} · {DICCIONARIO} · marcadores de {LADO:.0f} mm · imprimir al 100 % (sin ajustar a la página)")
-    _, ty = a_pagina(0, -90.5)
+    _, ty = a_pagina(0, -84)
     c.drawCentredString(ox, ty, "Pon el objeto dentro del círculo. No tapes los cuadros negros. Papel plano y mate.")
 
     c.showPage()

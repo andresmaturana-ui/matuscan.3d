@@ -39,7 +39,7 @@ function leerPGM(archivo) {
 }
 
 // Puntos de control sobre la hoja (mm): centro, extremos de la regla de 100 mm, borde del círculo.
-const CONTROL = [[0, 0], [-50, -82], [50, -82], [60, 0], [0, 60], [-60, 0]];
+const CONTROL = [[0, 0], [-50, -75], [50, -75], [60, 0], [0, 60], [-60, 0]];
 const TOL_MM = 1.0;          // error máximo aceptado al ubicar un punto en la hoja
 const TOL_REGLA_MM = 0.5;    // error máximo al medir la regla de 100 mm
 
@@ -60,7 +60,7 @@ for (const caso of casos) {
       const vuelta = Pad.aplicar(r.Hinv, enFoto);
       peor = Math.max(peor, Math.hypot(vuelta[0] - p[0], vuelta[1] - p[1]));
     }
-    const regla = Pad.medirMm(r.Hinv, Pad.aplicar(caso.H, [-50, -82]), Pad.aplicar(caso.H, [50, -82]));
+    const regla = Pad.medirMm(r.Hinv, Pad.aplicar(caso.H, [-50, -75]), Pad.aplicar(caso.H, [50, -75]));
     if (peor > TOL_MM) problemas.push(`error de posición ${peor.toFixed(2)} mm > ${TOL_MM}`);
     if (Math.abs(regla - 100) > TOL_REGLA_MM) problemas.push(`regla mide ${regla.toFixed(2)} mm`);
     caso.resumen = `peor punto ${peor.toFixed(2)} mm, regla ${regla.toFixed(2)} mm, reproyección ${r.errorPx.toFixed(2)} px`;
