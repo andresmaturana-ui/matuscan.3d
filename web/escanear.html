@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>matuscan.3d · escanear</title>
-  <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js?v=2026.12.16-9" } }</script>
+  <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js?v=2026.12.16-10" } }</script>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -50,7 +50,7 @@
 </head>
 <body>
   <header>
-    <h1>matuscan.3d · escanear <small id="version" style="color:#888;font-weight:normal;font-size:12px">v2026.12.16-9</small></h1>
+    <h1>matuscan.3d · escanear <small id="version" style="color:#888;font-weight:normal;font-size:12px">v2026.12.16-10</small></h1>
     <a href="index.html">Prueba del pad</a>
   </header>
   <div id="escena">
@@ -63,6 +63,7 @@
     <button id="btnFoto" class="sec" disabled>Sacar foto</button>
     <label class="btn sec">Subir fotos<input id="archivos" type="file" accept="image/*" multiple hidden></label>
     <label class="opcion"><input id="auto" type="checkbox" checked> Fotos automáticas</label>
+    <button id="btnLuz" class="sec ancho" hidden>Linterna: apagada</button>
     <label class="opcion"><input id="verMascara" type="checkbox"> Ver lo que detecta</label>
     <label class="opcion ancho">Método:
       <select id="metodo"><option value="clasico" selected>Clásico (el de la naranja)</option><option value="nuevo">Nuevo (sombras y objetos oscuros)</option></select>
@@ -109,11 +110,11 @@
   </div>
 
   <video id="video" playsinline muted hidden></video>
-  <script src="vendor/js-aruco2/cv.js?v=2026.12.16-9"></script>
-  <script src="vendor/js-aruco2/aruco.js?v=2026.12.16-9"></script>
-  <script src="pad.js?v=2026.12.16-9"></script>
-  <script src="reconstruir.js?v=2026.12.16-9"></script>
-  <script src="reconstruir_clasico.js?v=2026.12.16-9"></script>
-  <script type="module" src="escanear.js?v=2026.12.16-9"></script>
+  <script src="vendor/js-aruco2/cv.js?v=2026.12.16-10"></script>
+  <script src="vendor/js-aruco2/aruco.js?v=2026.12.16-10"></script>
+  <script src="pad.js?v=2026.12.16-10"></script>
+  <script src="reconstruir.js?v=2026.12.16-10"></script>
+  <script src="reconstruir_clasico.js?v=2026.12.16-10"></script>
+  <script type="module" src="escanear.js?v=2026.12.16-10"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 /* matuscan.3d - captura de fotos alrededor del objeto y creación de la malla 3D. */
-import { mostrarMalla } from './visor.js?v=2026.12.16-9';
-import { guardarEscaneo, listarEscaneos, leerEscaneo, borrarEscaneo, zipEscaneo, descargar, rehacerEscaneo } from './guardar.js?v=2026.12.16-9';
+import { mostrarMalla } from './visor.js?v=2026.12.16-10';
+import { guardarEscaneo, listarEscaneos, leerEscaneo, borrarEscaneo, zipEscaneo, descargar, rehacerEscaneo } from './guardar.js?v=2026.12.16-10';
 
 const ANCHO_PROCESO = 800;     // px: tamaño con que se guardan y analizan las fotos
 // Tres vueltas: baja (casi a ras de mesa), media e "desde arriba".
@@ -75,6 +75,7 @@ $('btnCamara').onclick = async () => {
     enVivo = true;
     $('btnFoto').disabled = false;
     $('btnCamara').textContent = 'Cámara abierta';
+    prepararLinterna(stream);
     $('btnCamara').disabled = true;
     requestAnimationFrame(cuadro);
   } catch (e) {
@@ -83,6 +84,24 @@ $('btnCamara').onclick = async () => {
 };
 
 let pausa = false;   // mientras se crea la malla no se analiza la cámara
+// ---------------- linterna ----------------
+let luz = false;
+function prepararLinterna(stream) {
+  const pista = stream.getVideoTracks()[0];
+  const cap = pista.getCapabilities ? pista.getCapabilities() : {};
+  log('cámara:', pista.getSettings ? pista.getSettings() : {}, 'linterna disponible:', !!cap.torch);
+  if (!cap.torch) return;               // este celular/navegador no deja usar la linterna desde la web
+  const b = $('btnLuz');
+  b.hidden = false;
+  b.onclick = async () => {
+    try {
+      luz = !luz;
+      await pista.applyConstraints({ advanced: [{ torch: luz }] });
+      b.textContent = 'Linterna: ' + (luz ? 'encendida' : 'apagada');
+    } catch (e) { luz = false; log('linterna falló:', String(e)); avisar('No pude encender la linterna en este celular.'); }
+  };
+}
+
 function cuadro() {
   if (!enVivo) return;
   if (video.videoWidth && !pausa) {
