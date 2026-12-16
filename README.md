@@ -29,6 +29,14 @@ se excava. Así aparecen hundidos que la silueta no ve (el ombligo de una naranj
 malla (Surface Nets) y se pinta con los colores de las fotos. Limitaciones: el objeto no debe ser blanco, las zonas
 de un color parejo sin dibujo no se pueden excavar, y los brillos fuertes confunden la comparación.
 
+### Guardar y exportar
+
+- Cada malla se guarda sola en **Mis escaneos** (IndexedDB del navegador del celular): fotos reducidas, fotos en
+  resolución completa, poses y malla. Si se borran los datos del sitio, se pierden.
+- **Nuevo escaneo** limpia las fotos para escanear otro objeto sin cerrar la app.
+- **Descargar ZIP**: `fotos/` en resolución completa, `escaneo.json` (formato del notebook de Colab: H pad→pixel
+  por foto y focal en px), `camaras.json` (K, R, t en mm, OpenCV), `transforms.json` (NeRF/nerfstudio) y `malla.obj`.
+
 ## Página de prueba del pad
 
 `web/index.html` abre la cámara (o una foto), detecta el pad, dibuja la hoja y permite

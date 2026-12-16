@@ -20,16 +20,26 @@
     #escena canvas { display: block; width: 100%; height: auto; }
     #capa { position: absolute; inset: 0; width: 100%; height: 100%; }
     #escena #cobertura { position: absolute; right: 8px; top: 8px; left: auto; width: 110px; height: 110px; }
-    #barra { display: flex; gap: 8px; padding: 10px 14px; max-width: 900px; margin: 0 auto; flex-wrap: wrap; align-items: center; }
-    #barra .grande { font-size: 18px; padding: 12px 20px; }
+    /* botones: los importantes a todo el ancho, el resto 2 por fila */
+    .botones { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px 14px; max-width: 900px; margin: 0 auto; }
+    .botones > * { width: 100%; text-align: center; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+    .botones .ancho { grid-column: 1 / -1; }
+    .botones button.ancho:not(.sec) { font-size: 18px; min-height: 52px; }
+    .botones .opcion { font-size: 14px; background: #1c1f24; border-radius: 8px; padding: 6px; }
     #estado { padding: 0 14px 10px; font-size: 15px; line-height: 1.5; max-width: 900px; margin: 0 auto; }
     .ok { color: #4cd964; } .malo { color: #ff6b6b; } .meh { color: #ffcc00; }
     #ayuda { padding: 0 14px 20px; color: #aaa; font-size: 14px; max-width: 900px; margin: 0 auto; }
     #ayuda li { margin-bottom: 4px; }
     #panel3d { display: none; position: fixed; inset: 0; background: #101418; z-index: 10; flex-direction: column; }
     #panel3d.visible { display: flex; }
-    #panel3d .arriba { display: flex; gap: 8px; padding: 10px; flex-wrap: wrap; align-items: center; }
-    #panel3d .medidas { margin-left: auto; font-size: 14px; color: #ccc; }
+    #panel3d .arriba { padding: 10px; width: 100%; }
+    #panel3d .medidas { font-size: 14px; color: #ccc; min-height: 0; }
+    #mis { max-width: 900px; margin: 0 auto; padding: 0 14px 10px; }
+    #mis h2 { font-size: 16px; margin: 6px 0; } #mis small { color: #888; font-weight: normal; }
+    .item { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: #1c1f24; border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+    .item .info, .item [data-a=ver] { grid-column: 1 / -1; }
+    .item .info { font-size: 14px; } .item .info b { display: block; font-size: 15px; }
+    .item button { min-height: 40px; font-size: 15px; } .vacio { color: #888; font-size: 14px; }
     #visor { flex: 1; min-height: 0; touch-action: none; }
   </style>
 </head>
@@ -43,16 +53,20 @@
     <canvas id="capa"></canvas>
     <canvas id="cobertura" width="240" height="240"></canvas>
   </div>
-  <div id="barra">
-    <button id="btnCamara" class="grande">Abrir cámara</button>
-    <button id="btnFoto" class="sec" disabled>Foto</button>
-    <label><input id="auto" type="checkbox" checked> Fotos automáticas</label>
-    <label><input id="verMascara" type="checkbox"> Ver lo que detecta</label>
+  <div id="barra" class="botones">
+    <button id="btnCamara" class="ancho">Abrir cámara</button>
+    <button id="btnFoto" class="sec" disabled>Sacar foto</button>
     <label class="btn sec">Subir fotos<input id="archivos" type="file" accept="image/*" multiple hidden></label>
-    <button id="btnMalla" class="grande" disabled>Crear malla 3D</button>
-    <button id="btnReiniciar" class="sec">Empezar de nuevo</button>
+    <label class="opcion"><input id="auto" type="checkbox" checked> Fotos automáticas</label>
+    <label class="opcion"><input id="verMascara" type="checkbox"> Ver lo que detecta</label>
+    <button id="btnMalla" class="ancho" disabled>Crear malla 3D</button>
+    <button id="btnReiniciar" class="sec ancho">Nuevo escaneo</button>
   </div>
   <div id="estado">Pon el objeto en el círculo del pad y abre la cámara.</div>
+  <section id="mis">
+    <h2>Mis escaneos <small>(guardados en este celular)</small></h2>
+    <div id="lista"><p class="vacio">Todavía no hay escaneos guardados.</p></div>
+  </section>
   <div id="ayuda">
     <ol>
       <li>Pon el pad sobre una mesa de color distinto al blanco, con buena luz y sin sombras fuertes.</li>
@@ -67,14 +81,16 @@
   </div>
 
   <div id="panel3d">
-    <div class="arriba">
-      <button id="btnVolver" class="sec">← Volver</button>
+    <div class="arriba botones">
+      <span class="medidas ancho" id="medidas"></span>
       <button data-modo="color" class="sec activo">Color</button>
       <button data-modo="alambre" class="sec">Alambre</button>
       <button data-modo="rayos-x" class="sec">Rayos X</button>
       <button data-modo="solido" class="sec">Sólido</button>
-      <button id="btnObj">Descargar OBJ</button>
-      <span class="medidas" id="medidas"></span>
+      <button id="btnZip" class="ancho">Descargar ZIP (fotos + cámaras + malla)</button>
+      <button id="btnNuevo" class="ancho">Nuevo escaneo</button>
+      <button id="btnVolver" class="sec">← Volver</button>
+      <button id="btnObj" class="sec">Solo OBJ</button>
     </div>
     <div id="visor"></div>
   </div>

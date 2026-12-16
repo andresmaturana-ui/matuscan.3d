@@ -1,5 +1,6 @@
 /* matuscan.3d - captura de fotos alrededor del objeto y creación de la malla 3D. */
 import { mostrarMalla } from './visor.js';
+import { guardarEscaneo, listarEscaneos, leerEscaneo, borrarEscaneo, zipEscaneo, descargar } from './guardar.js';
 
 const ANCHO_PROCESO = 800;     // px: tamaño con que se guardan y analizan las fotos
 // Tres vueltas: baja (casi a ras de mesa), media e "desde arriba".
@@ -21,7 +22,7 @@ const ctxProceso = proceso.getContext('2d', { willReadFrequently: true });
 let detector = null, layout = null;
 let enVivo = false, ultimo = null, ultimaFoto = 0;
 let fotos = [];                // { imagen, H, azimut, elevacion }
-let visor = null, ultimaMalla = null;
+let visor = null, ultimaMalla = null, actual = null;   // actual = escaneo guardado que se está viendo
 
 const layoutListo = fetch('../pad/pad_layout.json').then(r => r.json()).then(l => { layout = l; detector = Pad.crearDetector(l); });
 
@@ -95,8 +96,17 @@ function analizar(fuente, w, h) {
 
 function tomadas() { return new Set(fotos.map(f => celda(f.azimut, f.elevacion))); }
 
-function guardar(r) {
-  fotos.push({ imagen: r.imagen, H: r.H, azimut: r.pose.azimut, elevacion: r.pose.elevacion });
+/**
+ * Guarda una foto. `completa` = { blob (o promesa), ancho, alto } con la foto en
+ * resolución completa (la que se exporta para Colab); r.imagen es la versión
+ * reducida que usa la app para la malla.
+ */
+function guardar(r, completa) {
+  if (!completa) {
+    // cámara en vivo: el lienzo tiene el cuadro completo del video
+    completa = { blob: new Promise(res => lienzo.toBlob(res, 'image/jpeg', 0.93)), ancho: lienzo.width, alto: lienzo.height };
+  }
+  fotos.push({ imagen: r.imagen, H: r.H, azimut: r.pose.azimut, elevacion: r.pose.elevacion, completa });
   ultimaFoto = performance.now();
   // recalcular ángulos de todas con la focal nueva
   if (fotos.length >= 4) {
@@ -125,7 +135,7 @@ $('archivos').onchange = async (ev) => {
     const r = analizar(img, img.naturalWidth, img.naturalHeight);
     if (r.H && r.marcadores.length >= 3) {
       if (fotos.length && (r.imagen.width !== fotos[0].imagen.width || r.imagen.height !== fotos[0].imagen.height)) { malas++; continue; }
-      guardar(r);
+      guardar(r, { blob: archivos[i], ancho: img.naturalWidth, alto: img.naturalHeight });
       lienzo.width = capa.width = img.naturalWidth; lienzo.height = capa.height = img.naturalHeight;
       ctx.drawImage(img, 0, 0);
       dibujarCapa(r, img.naturalWidth / r.imagen.width);
@@ -244,19 +254,74 @@ $('btnMalla').onclick = async () => {
   try {
     const res = Reconstruir.reconstruir(fotos.map(f => ({ imagen: f.imagen, H: f.H })), { resolucion: 96, excluir: layout.marcadores.map(m => { const e = m.esquinas; return [e[0][0], e[2][1], e[1][0], e[0][1]]; }) });
     if (!res.malla.caras.length) throw new Error('No quedó nada del objeto. Revisa que el objeto no sea blanco y que se vea sobre la hoja.');
-    ultimaMalla = res.malla;
-    const caja = Reconstruir.caja(res.malla);
-    $('medidas').textContent = `Medidas aprox.: ${caja.tam[0].toFixed(0)} × ${caja.tam[1].toFixed(0)} × ${Math.max(0, caja.max[2]).toFixed(0)} mm · ${res.malla.caras.length} caras`;
-    $('panel3d').classList.add('visible');
-    visor?.destruir();
-    visor = mostrarMalla($('visor'), res.malla, { modo: 'color' });
-    marcarModo('color');
-    mostrar(`Malla lista con ${fotos.length} fotos` + (res.focal.estimada ? '' : ' · <span class="meh">no pude calcular bien el lente; toma fotos más inclinadas</span>'));
+    mostrarEnVisor(res.malla);
+    try {
+      actual = await guardarEscaneo({ fotos, res });
+      refrescarLista();
+    } catch (e) {
+      actual = null;
+      console.warn('No se pudo guardar', e);
+    }
+    mostrar((actual ? 'Guardado en "Mis escaneos". ' : '<span class="meh">No se pudo guardar en el celular.</span> ') + `Malla lista con ${fotos.length} fotos` + (res.focal.estimada ? '' : ' · <span class="meh">no pude calcular bien el lente; toma fotos más inclinadas</span>'));
   } catch (e) {
     mostrar('<span class="malo">No pude crear la malla: ' + e.message + '</span>');
   }
   $('btnMalla').disabled = fotos.length < MIN_FOTOS;
 };
+
+function mostrarEnVisor(malla) {
+  ultimaMalla = malla;
+  const caja = Reconstruir.caja(malla);
+  $('medidas').textContent = `Medidas aprox.: ${caja.tam[0].toFixed(0)} × ${caja.tam[1].toFixed(0)} × ${Math.max(0, caja.max[2]).toFixed(0)} mm · ${malla.caras.length} caras`;
+  $('panel3d').classList.add('visible');
+  visor?.destruir();
+  visor = mostrarMalla($('visor'), malla, { modo: 'color' });
+  marcarModo('color');
+}
+
+// ---------------- mis escaneos ----------------
+async function refrescarLista() {
+  let lista = [];
+  try { lista = await listarEscaneos(); } catch (e) { return; }
+  const cont = $('lista');
+  if (!lista.length) { cont.innerHTML = '<p class="vacio">Todavía no hay escaneos guardados.</p>'; return; }
+  cont.innerHTML = '';
+  lista.forEach(reg => {
+    const div = document.createElement('div');
+    div.className = 'item';
+    const m = reg.medidas.map(v => v.toFixed(0)).join(' × ');
+    div.innerHTML = `<span class="info"><b></b>${reg.fotos.length} fotos · ${m} mm</span>
+      <button data-a="ver">Ver en 3D</button><button class="sec" data-a="zip">Descargar ZIP</button><button class="sec" data-a="borrar">Borrar</button>`;
+    div.querySelector('b').textContent = reg.nombre;
+    div.querySelector('[data-a=ver]').onclick = () => { actual = reg; mostrarEnVisor(reg.malla); };
+    div.querySelector('[data-a=zip]').onclick = () => bajarZip(reg);
+    div.querySelector('[data-a=borrar]').onclick = async () => {
+      if (!confirm(`¿Borrar "${reg.nombre}"? No se puede deshacer.`)) return;
+      await borrarEscaneo(reg.id);
+      if (actual?.id === reg.id) actual = null;
+      refrescarLista();
+    };
+    cont.appendChild(div);
+  });
+}
+
+async function bajarZip(reg) {
+  if (!reg) return;
+  mostrar('Preparando el ZIP…');
+  const blob = await zipEscaneo(reg, layout);
+  descargar(blob, 'matuscan_' + reg.id + '.zip');
+  mostrar('ZIP listo: fotos, posiciones de cámara (camaras.json y transforms.json) y malla.');
+}
+
+function nuevoEscaneo() {
+  fotos = [];
+  actual = null;
+  $('btnMalla').disabled = true;
+  $('panel3d').classList.remove('visible');
+  dibujarCobertura();
+  mostrar('Listo: pon otro objeto en el círculo y da las vueltas de nuevo.');
+  window.scrollTo(0, 0);
+}
 
 function marcarModo(modo) {
   document.querySelectorAll('[data-modo]').forEach(b => b.classList.toggle('activo', b.dataset.modo === modo));
@@ -270,10 +335,8 @@ $('btnObj').onclick = () => {
   a.href = url; a.download = 'matuscan.obj'; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
-$('btnReiniciar').onclick = () => {
-  fotos = [];
-  $('btnMalla').disabled = true;
-  dibujarCobertura();
-  mostrar('Listo, empecemos de nuevo.');
-};
+$('btnReiniciar').onclick = nuevoEscaneo;
+$('btnNuevo').onclick = nuevoEscaneo;
+$('btnZip').onclick = () => bajarZip(actual);
+refrescarLista();
 dibujarCobertura();
