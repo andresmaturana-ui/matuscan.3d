@@ -12,7 +12,22 @@ ArUco; la app usa esos marcadores para saber la escala real (mm) y la posición 
   (origen en el centro de la hoja, X a la derecha, Y hacia el borde superior, en mm).
 - Para regenerarlo: `python3 pad/generar_pad.py` (requiere `reportlab`).
 
-## Página de prueba
+## Escanear en 3D
+
+`web/escanear.html` (es la página de inicio del sitio):
+
+1. Abre la cámara y da una vuelta alta y una vuelta baja alrededor del objeto. Las fotos se toman solas
+   cuando la cámara llega a un ángulo nuevo (el círculo de arriba a la derecha muestra qué falta).
+2. **Crear malla 3D** arma el objeto y lo muestra en **alambre** (solo líneas visibles), **rayos X** o **sólido**,
+   y permite descargar un `.obj` en milímetros.
+
+Cómo funciona (`web/reconstruir.js`): con el pad se calcula el lente de la cámara y su posición en cada foto;
+en cada foto se separa el objeto del papel blanco y de la mesa, y se "talla" una grilla de vóxeles sobre el
+círculo (lo que cae sobre fondo en alguna foto se borra). El volumen que queda se convierte en malla
+(Surface Nets). Es un método por siluetas: no ve huecos ni concavidades (el interior de una taza), y el objeto
+no debe ser blanco.
+
+## Página de prueba del pad
 
 `web/index.html` abre la cámara (o una foto), detecta el pad, dibuja la hoja y permite
 **tocar dos puntos para medir en mm**. La cámara del celular solo funciona si la página se abre con `https`.
@@ -27,8 +42,9 @@ npm test
 
 Genera fotos sintéticas del pad en perspectiva (frontal, inclinada, girada, rasante y con un objeto
 tapando marcadores) y verifica que el detector encuentre los marcadores y mida la regla de 100 mm
-con menos de 0,5 mm de error. Requiere `python3` con `numpy` y `pillow`, `pdftoppm` (poppler) y Node.
+con menos de 0,5 mm de error. Además `tests/test_3d.js` renderiza una caja roja de 50×40×70 mm desde 24 cámaras
+y verifica que la malla salga con esas medidas (±5 mm). Requiere Playwright con Chromium, `python3` con `numpy` y `pillow`, `pdftoppm` (poppler) y Node.
 
 ## Créditos
 
-Detección de marcadores con [js-aruco2](https://github.com/damianofalcioni/js-aruco2) (licencia MIT, copia en `web/vendor/`).
+Detección de marcadores con [js-aruco2](https://github.com/damianofalcioni/js-aruco2) y visor con [three.js](https://threejs.org) (ambos licencia MIT, copia en `web/vendor/`).
