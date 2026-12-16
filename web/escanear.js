@@ -1,6 +1,6 @@
 /* matuscan.3d - captura de fotos alrededor del objeto y creación de la malla 3D. */
-import { mostrarMalla } from './visor.js?v=2026.12.16-8';
-import { guardarEscaneo, listarEscaneos, leerEscaneo, borrarEscaneo, zipEscaneo, descargar } from './guardar.js?v=2026.12.16-8';
+import { mostrarMalla } from './visor.js?v=2026.12.16-9';
+import { guardarEscaneo, listarEscaneos, leerEscaneo, borrarEscaneo, zipEscaneo, descargar, rehacerEscaneo } from './guardar.js?v=2026.12.16-9';
 
 const ANCHO_PROCESO = 800;     // px: tamaño con que se guardan y analizan las fotos
 // Tres vueltas: baja (casi a ras de mesa), media e "desde arriba".
@@ -190,7 +190,7 @@ function sombrasActuales() {
 
 const lienzoMascara = document.createElement('canvas');
 function dibujarMascara(r) {
-  const m = Reconstruir.mascara(r.imagen, r.H, sombrasActuales());
+  const m = $('metodo').value === 'nuevo' ? Reconstruir.mascara(r.imagen, r.H, sombrasActuales()) : ReconstruirClasico.mascara(r.imagen, r.H);
   lienzoMascara.width = m.width; lienzoMascara.height = m.height;
   const c = lienzoMascara.getContext('2d'), img = c.createImageData(m.width, m.height);
   for (let i = 0; i < m.datos.length; i++) {
@@ -280,7 +280,10 @@ $('btnMalla').onclick = async () => {
   try {
     const t = performance.now();
     log('crear malla:', fotos.length, 'fotos de', fotos[0].imagen.width + 'x' + fotos[0].imagen.height);
-    const res = Reconstruir.reconstruir(fotos.map(f => ({ imagen: f.imagen, H: f.H })), {
+    const metodo = $('metodo').value;
+    const motor = metodo === 'nuevo' ? Reconstruir : ReconstruirClasico;
+    log('método:', metodo);
+    const res = motor.reconstruir(fotos.map(f => ({ imagen: f.imagen, H: f.H })), {
       resolucion: 96, log: (...a) => log('  ', ...a),
       excluir: layout.marcadores.map(m => { const e = m.esquinas; return [e[0][0], e[2][1], e[1][0], e[0][1]]; })
     });
@@ -373,10 +376,25 @@ async function refrescarLista() {
     div.className = 'item';
     const m = reg.medidas.map(v => v.toFixed(0)).join(' × ');
     div.innerHTML = `<span class="info"><b></b>${reg.fotos.length} fotos · ${m} mm</span>
-      <button data-a="ver">Ver en 3D</button><button class="sec" data-a="zip">Descargar ZIP</button><button class="sec" data-a="borrar">Borrar</button>`;
+      <button data-a="ver">Ver en 3D</button><button class="sec" data-a="rehacer">Rehacer malla</button><button class="sec" data-a="zip">Descargar ZIP</button><button class="sec" data-a="borrar">Borrar</button>`;
     div.querySelector('b').textContent = reg.nombre;
     div.querySelector('[data-a=ver]').onclick = () => { actual = reg; mostrarEnVisor(reg.malla); };
     div.querySelector('[data-a=zip]').onclick = () => bajarZip(reg);
+    div.querySelector('[data-a=rehacer]').onclick = async () => {
+      const metodo = $('metodo').value;
+      avisar(`Rehaciendo "${reg.nombre}" con el método ${metodo === 'nuevo' ? 'nuevo' : 'clásico'} y las fotos guardadas…`, 'info');
+      await new Promise(r => requestAnimationFrame(() => setTimeout(r, 80)));
+      try {
+        log('rehacer', reg.id, 'método', metodo);
+        await rehacerEscaneo(reg, metodo === 'nuevo' ? Reconstruir : ReconstruirClasico, { resolucion: 96, log: (...a) => log('  ', ...a),
+          excluir: layout.marcadores.map(m => { const e = m.esquinas; return [e[0][0], e[2][1], e[1][0], e[0][1]]; }) });
+        avisar(null);
+        actual = reg; mostrarEnVisor(reg.malla); refrescarLista();
+      } catch (e) {
+        log('ERROR al rehacer:', String(e && (e.stack || e.message) || e));
+        avisar('<b>No pude rehacer la malla.</b><br>' + e.message);
+      }
+    };
     div.querySelector('[data-a=borrar]').onclick = async () => {
       if (!confirm(`¿Borrar "${reg.nombre}"? No se puede deshacer.`)) return;
       await borrarEscaneo(reg.id);

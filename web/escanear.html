@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>matuscan.3d · escanear</title>
-  <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js?v=2026.12.16-8" } }</script>
+  <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js?v=2026.12.16-9" } }</script>
   <style>
     :root { color-scheme: dark; }
     * { box-sizing: border-box; }
@@ -25,6 +25,7 @@
     .botones > * { width: 100%; text-align: center; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 6px; }
     .botones .ancho { grid-column: 1 / -1; }
     .botones button.ancho:not(.sec) { font-size: 18px; min-height: 52px; }
+    #metodo { font-size: 15px; background: #2a2d33; color: #eee; border: 0; border-radius: 6px; padding: 6px; }
     #aviso { display: block; background: #3a1d1d; border: 1px solid #ff6b6b; color: #ffd6d6; border-radius: 8px; padding: 10px; font-size: 15px; line-height: 1.4; text-align: left; }
     #aviso.info { background: #2f2a12; border-color: #ffcc00; color: #fff3c4; }
     #diag { max-width: 900px; margin: 0 auto 10px; padding: 0 14px; color: #aaa; font-size: 13px; }
@@ -41,7 +42,7 @@
     #mis { max-width: 900px; margin: 0 auto; padding: 0 14px 10px; }
     #mis h2 { font-size: 16px; margin: 6px 0; } #mis small { color: #888; font-weight: normal; }
     .item { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: #1c1f24; border-radius: 8px; padding: 10px; margin-bottom: 8px; }
-    .item .info, .item [data-a=ver] { grid-column: 1 / -1; }
+    .item .info { grid-column: 1 / -1; }
     .item .info { font-size: 14px; } .item .info b { display: block; font-size: 15px; }
     .item button { min-height: 40px; font-size: 15px; } .vacio { color: #888; font-size: 14px; }
     #visor { flex: 1; min-height: 0; touch-action: none; }
@@ -49,7 +50,7 @@
 </head>
 <body>
   <header>
-    <h1>matuscan.3d · escanear <small id="version" style="color:#888;font-weight:normal;font-size:12px">v2026.12.16-8</small></h1>
+    <h1>matuscan.3d · escanear <small id="version" style="color:#888;font-weight:normal;font-size:12px">v2026.12.16-9</small></h1>
     <a href="index.html">Prueba del pad</a>
   </header>
   <div id="escena">
@@ -63,6 +64,9 @@
     <label class="btn sec">Subir fotos<input id="archivos" type="file" accept="image/*" multiple hidden></label>
     <label class="opcion"><input id="auto" type="checkbox" checked> Fotos automáticas</label>
     <label class="opcion"><input id="verMascara" type="checkbox"> Ver lo que detecta</label>
+    <label class="opcion ancho">Método:
+      <select id="metodo"><option value="clasico" selected>Clásico (el de la naranja)</option><option value="nuevo">Nuevo (sombras y objetos oscuros)</option></select>
+    </label>
     <button id="btnMalla" class="ancho" disabled>Crear malla 3D</button>
     <div id="aviso" class="ancho" hidden></div>
     <button id="btnReiniciar" class="sec ancho">Nuevo escaneo</button>
@@ -105,10 +109,11 @@
   </div>
 
   <video id="video" playsinline muted hidden></video>
-  <script src="vendor/js-aruco2/cv.js?v=2026.12.16-8"></script>
-  <script src="vendor/js-aruco2/aruco.js?v=2026.12.16-8"></script>
-  <script src="pad.js?v=2026.12.16-8"></script>
-  <script src="reconstruir.js?v=2026.12.16-8"></script>
-  <script type="module" src="escanear.js?v=2026.12.16-8"></script>
+  <script src="vendor/js-aruco2/cv.js?v=2026.12.16-9"></script>
+  <script src="vendor/js-aruco2/aruco.js?v=2026.12.16-9"></script>
+  <script src="pad.js?v=2026.12.16-9"></script>
+  <script src="reconstruir.js?v=2026.12.16-9"></script>
+  <script src="reconstruir_clasico.js?v=2026.12.16-9"></script>
+  <script type="module" src="escanear.js?v=2026.12.16-9"></script>
 </body>
 </html>

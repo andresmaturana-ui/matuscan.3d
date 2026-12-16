@@ -166,3 +166,24 @@ export function descargar(blob, nombre) {
   a.href = url; a.download = nombre; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
+
+/** Vuelve a crear la malla de un escaneo guardado con el método elegido y la guarda. */
+export async function rehacerEscaneo(reg, motor, opciones) {
+  const vistas = [];
+  for (let i = 0; i < reg.fotos.length; i++) {
+    const bmp = await createImageBitmap(reg.fotos[i]);
+    const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0);
+    vistas.push({ imagen: g.getImageData(0, 0, c.width, c.height), H: reg.Hs[i] });
+  }
+  const res = motor.reconstruir(vistas, opciones);
+  if (!res.malla.caras.length) throw new Error('No quedó nada del objeto con este método.');
+  const caja = Reconstruir.caja(res.malla);
+  reg.malla = res.malla;
+  reg.focal = res.focal;
+  reg.camaras = res.camaras.map(c => ({ R: c.R, t: c.t, C: c.C, azimut: c.azimut, elevacion: c.elevacion }));
+  reg.medidas = [caja.tam[0], caja.tam[1], Math.max(0, caja.max[2])];
+  reg.rehecho = new Date().toISOString();
+  await tx('readwrite', s => s.put(reg));
+  return reg;
+}
