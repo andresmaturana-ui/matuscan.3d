@@ -36,6 +36,11 @@ export function aJpeg(imagen, calidad = 0.92) {
 }
 
 /** Guarda un escaneo. `fotos`: [{ imagen, H }]. Devuelve el registro guardado. */
+// versión de la app (la etiqueta de arriba), para saber con qué versión se hizo cada malla
+function versionApp() {
+  return (typeof document !== 'undefined' && document.getElementById('version')?.textContent.trim()) || '?';
+}
+
 export async function guardarEscaneo({ nombre, fotos, res }) {
   const ancho = fotos[0].imagen.width, alto = fotos[0].imagen.height;
   const jpgs = [], completas = [];
@@ -47,6 +52,7 @@ export async function guardarEscaneo({ nombre, fotos, res }) {
   const caja = Reconstruir.caja(res.malla);
   const registro = {
     id: Date.now().toString(36),
+    versionApp: versionApp(),
     fecha: new Date().toISOString(),
     nombre: nombre || 'Escaneo ' + new Date().toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' }),
     ancho, alto,
@@ -128,7 +134,7 @@ export async function zipEscaneo(reg, layout) {
   const s0 = info[0].s, f = reg.focal.f * s0, W0 = info[0].W, H0 = info[0].Hh, cx = W0 / 2, cy = H0 / 2;
   // formato acordado con el notebook de Colab
   archivos.push({ nombre: 'escaneo.json', datos: JSON.stringify({
-    version: 1, app: 'matuscan.3d', pad: layout?.version || 'carta-v2', fecha: reg.fecha, nombre: reg.nombre,
+    version: 1, app: 'matuscan.3d', version_app: reg.versionApp || '?', pad: layout?.version || 'carta-v2', fecha: reg.fecha, nombre: reg.nombre,
     focal_px: f, focal_estimada: reg.focal.estimada,
     fotos: reg.camaras.map((c, i) => ({ archivo: nombres[i], ancho: info[i].W, alto: info[i].Hh, H: info[i].H, azimut: c.azimut, elevacion: c.elevacion })),
     medidas_mm: reg.medidas
@@ -150,7 +156,7 @@ export async function zipEscaneo(reg, layout) {
   }, null, 1) });
   archivos.push({ nombre: 'malla.obj', datos: Reconstruir.aOBJ(reg.malla) });
   if (layout) archivos.push({ nombre: 'pad_layout.json', datos: JSON.stringify(layout, null, 1) });
-  archivos.push({ nombre: 'LEEME.txt', datos: `Escaneo "${reg.nombre}" (${reg.fecha}) hecho con matuscan.3d.\n\n` +
+  archivos.push({ nombre: 'LEEME.txt', datos: `Escaneo "${reg.nombre}" (${reg.fecha}) hecho con matuscan.3d ${reg.versionApp || ''}.\n\n` +
     'fotos/          fotos en resolución completa (JPEG)\n' +
     'escaneo.json    datos para el notebook de Colab (H = pad mm -> pixel de cada foto, focal en px)\n' +
     'camaras.json    lente K y pose de cada foto (mm, convención OpenCV)\n' +
@@ -184,6 +190,7 @@ export async function rehacerEscaneo(reg, motor, opciones) {
   reg.camaras = res.camaras.map(c => ({ R: c.R, t: c.t, C: c.C, azimut: c.azimut, elevacion: c.elevacion }));
   reg.medidas = [caja.tam[0], caja.tam[1], Math.max(0, caja.max[2])];
   reg.rehecho = new Date().toISOString();
+  reg.versionApp = versionApp();
   await tx('readwrite', s => s.put(reg));
   return reg;
 }
