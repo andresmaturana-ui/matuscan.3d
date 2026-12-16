@@ -167,6 +167,8 @@ export async function zipEscaneo(reg, layout) {
   }
   archivos.push({ nombre: 'app_datos.json', datos: JSON.stringify({ version_app: reg.versionApp || '?', metodo: reg.metodo || '?',
     ancho: reg.ancho, alto: reg.alto, focal: reg.focal, Hs: reg.Hs, medidas_mm: reg.medidas, rehecho: reg.rehecho || null,
+    navegador: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+    registro: (typeof document !== 'undefined' && document.getElementById('registro')?.textContent) || '',
     fotos_jpeg_base64: fotosApp }) });
   if (layout) archivos.push({ nombre: 'pad_layout.json', datos: JSON.stringify(layout, null, 1) });
   archivos.push({ nombre: 'LEEME.txt', datos: `Escaneo "${reg.nombre}" (${reg.fecha}) hecho con matuscan.3d ${reg.versionApp || ''}.\n\n` +
