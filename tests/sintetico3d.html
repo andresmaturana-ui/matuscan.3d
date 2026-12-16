@@ -25,6 +25,39 @@
     const W = 960, H = 720, FOV = 50;   // FOV vertical en grados
     const OBJ = { tam: [50, 40, 70], centro: [10, -5], giro: 20, esfera: 16 };  // caja en mm con una esfera encima
 
+    // "Naranja": esfera de radio 35 mm con un hundido arriba (10 mm de hondo,
+    // 14 mm de radio) y textura con poros, como una naranja de verdad.
+    const NAR = { radio: 35, hondo: 10, rHundido: 14 };
+    function alturaNaranja(rho) {   // z de la superficie superior a distancia rho del eje
+      const z = NAR.radio + Math.sqrt(Math.max(0, NAR.radio ** 2 - rho ** 2));
+      return rho < NAR.rHundido ? z - NAR.hondo * (1 + Math.cos(Math.PI * rho / NAR.rHundido)) / 2 : z;
+    }
+    function crearNaranja() {
+      const perfil = [];
+      for (let i = 0; i <= 120; i++) {
+        const t = i / 120 * Math.PI;                       // 0 = abajo, π = arriba
+        const rho = NAR.radio * Math.sin(t);
+        let z = NAR.radio - NAR.radio * Math.cos(t);
+        if (t > Math.PI / 2) z = alturaNaranja(rho);
+        perfil.push(new THREE.Vector2(Math.max(rho, 0.01), z));
+      }
+      const geo = new THREE.LatheGeometry(perfil, 96);
+      geo.rotateX(Math.PI / 2);                            // eje del torno: Y -> Z
+      const lienzo = document.createElement('canvas'); lienzo.width = 1024; lienzo.height = 512;
+      const c = lienzo.getContext('2d');
+      c.fillStyle = '#e8820c'; c.fillRect(0, 0, 1024, 512);
+      let semilla = 7; const azar = () => (semilla = (semilla * 16807) % 2147483647) / 2147483647;
+      for (let i = 0; i < 2500; i++) {
+        const x = azar() * 1024, y = azar() * 512, r = 2 + azar() * 7, tono = azar();
+        c.fillStyle = tono < 0.5 ? `rgba(150,60,0,${0.25 + azar() * 0.4})` : `rgba(255,190,70,${0.25 + azar() * 0.4})`;
+        c.beginPath(); c.arc(x, y, r, 0, 2 * Math.PI); c.fill();
+      }
+      const tex = new THREE.CanvasTexture(lienzo); tex.colorSpace = THREE.SRGBColorSpace;
+      const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex }));
+      m.castShadow = true;
+      return m;
+    }
+
     try {
       const layout = await (await fetch('../pad/pad_layout.json')).json();
       const detector = Pad.crearDetector(layout);
@@ -41,15 +74,20 @@
       const hoja = new THREE.Mesh(new THREE.PlaneGeometry(215.9, 279.4), new THREE.MeshLambertMaterial({ map: textura }));
       hoja.receiveShadow = true;
       escena.add(hoja);
-      const caja = new THREE.Mesh(new THREE.BoxGeometry(...OBJ.tam), new THREE.MeshLambertMaterial({ color: 0xc0392b }));
-      caja.position.set(OBJ.centro[0], OBJ.centro[1], OBJ.tam[2] / 2);
-      caja.rotation.z = THREE.MathUtils.degToRad(OBJ.giro);
-      caja.castShadow = true;
-      escena.add(caja);
-      const esfera = new THREE.Mesh(new THREE.SphereGeometry(OBJ.esfera, 32, 16), new THREE.MeshLambertMaterial({ color: 0x2e86de }));
-      esfera.position.set(OBJ.centro[0], OBJ.centro[1], OBJ.tam[2] + OBJ.esfera * 0.6);
-      esfera.castShadow = true;
-      escena.add(esfera);
+      const ESCENA = new URLSearchParams(location.search).get('escena') || 'caja';
+      if (ESCENA === 'caja') {
+        const caja = new THREE.Mesh(new THREE.BoxGeometry(...OBJ.tam), new THREE.MeshLambertMaterial({ color: 0xc0392b }));
+        caja.position.set(OBJ.centro[0], OBJ.centro[1], OBJ.tam[2] / 2);
+        caja.rotation.z = THREE.MathUtils.degToRad(OBJ.giro);
+        caja.castShadow = true;
+        escena.add(caja);
+        const esfera = new THREE.Mesh(new THREE.SphereGeometry(OBJ.esfera, 32, 16), new THREE.MeshLambertMaterial({ color: 0x2e86de }));
+        esfera.position.set(OBJ.centro[0], OBJ.centro[1], OBJ.tam[2] + OBJ.esfera * 0.6);
+        esfera.castShadow = true;
+        escena.add(esfera);
+      } else {
+        escena.add(crearNaranja());
+      }
       // luz con sombra, para probar que la sombra sobre el papel no se toma como objeto
       escena.add(new THREE.AmbientLight(0xffffff, 1.0));
       const luz = new THREE.DirectionalLight(0xffffff, 2.2); luz.position.set(150, -250, 400); luz.castShadow = true;
@@ -92,15 +130,25 @@
       const anchoY = OBJ.tam[0] * Math.sin(g) + OBJ.tam[1] * Math.cos(g);
 
       window.resultado = {
-        ok: true, vistasUsadas: vistas.length, detalle,
-        focal: res.focal, focalReal,
-        caja: Reconstruir.caja(res.malla), esperado: [anchoX, anchoY, OBJ.tam[2] + OBJ.esfera * 1.6],
-        centroEsperado: OBJ.centro,
+        ok: true, escena: ESCENA, vistasUsadas: vistas.length, detalle,
+        focal: res.focal, focalReal, voxeles: res.voxeles,
+        caja: Reconstruir.caja(res.malla),
         vertices: res.malla.vertices.length, caras: res.malla.caras.length, ms
       };
+      if (ESCENA === 'caja') {
+        Object.assign(window.resultado, { esperado: [anchoX, anchoY, OBJ.tam[2] + OBJ.esfera * 1.6], centroEsperado: OBJ.centro });
+      } else {
+        // altura de la malla en el centro del hundido y en el borde, comparada con la real
+        const alturaMax = (r0, r1) => Math.max(...res.malla.vertices.filter(v => { const r = Math.hypot(v[0], v[1]); return r >= r0 && r <= r1; }).map(v => v[2]));
+        Object.assign(window.resultado, {
+          esperado: [70, 70, alturaNaranja(NAR.rHundido)], centroEsperado: [0, 0],
+          hundido: { malla: alturaMax(0, 3), real: alturaNaranja(0) },
+          borde: { malla: alturaMax(18, 22), real: alturaNaranja(18) }
+        });
+      }
       window.obj = Reconstruir.aOBJ(res.malla);
       renderer.dispose();
-      window.visor = mostrarMalla(document.getElementById('visor'), res.malla, { modo: new URLSearchParams(location.search).get('modo') || 'color' });
+      window.visor = mostrarMalla(document.getElementById('visor'), res.malla, { modo: new URLSearchParams(location.search).get('modo') || 'color', elevacion: ESCENA === 'naranja' ? 55 : 30 });
     } catch (e) {
       window.resultado = { ok: false, error: String(e && e.stack || e) };
     }

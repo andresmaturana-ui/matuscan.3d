@@ -305,6 +305,10 @@
         }
       }
     }
+    var excavados = 0;
+    if (opciones.excavar !== false) {
+      excavados = excavar(ocup, nx, ny, nz, [-R, -R, 0], paso, camaras, vistas, opciones);
+    }
     var malla = surfaceNets(suavizar(ocup, nx, ny, nz), nx, ny, nz, [-R, -R, 0], paso, 0.5);
     if (opciones.color !== false) colorear(malla, camaras, vistas, paso);
     return {
@@ -312,8 +316,171 @@
       focal: foco,
       camaras: camaras.map(function (c) { return c.pose; }),
       mascaras: camaras.map(function (c) { return c.mascara; }),
-      voxeles: { nx: nx, ny: ny, nz: nz, paso: paso, llenos: contar(ocup) }
+      voxeles: { nx: nx, ny: ny, nz: nz, paso: paso, llenos: contar(ocup), excavados: excavados }
     };
+  }
+
+  /**
+   * Segunda pasada ("space carving" por textura): la silueta no ve los hundidos.
+   * Para cada vóxel de la superficie se mira un parche pequeño (3 mm) de la
+   * superficie en todas las fotos donde está a la vista. Si el vóxel es parte
+   * real del objeto, el dibujo del parche (manchas, poros) se ve igual en todas
+   * las fotos. Si está "flotando" sobre un hundido, cada foto ve un pedazo
+   * distinto del fondo y el dibujo no coincide: ese vóxel se excava.
+   * Se compara con correlación normalizada, así que las diferencias de luz entre
+   * fotos no importan. Las zonas sin dibujo (un color parejo) no se tocan.
+   * Devuelve cuántos vóxeles se excavaron.
+   */
+  function excavar(ocup, nx, ny, nz, origen, paso, camaras, vistas, opciones) {
+    var maxCapas = Math.round((opciones.profundidadMax || 20) / paso);
+    var umbral = opciones.umbralCorrelacion != null ? opciones.umbralCorrelacion : 0.7;
+    var MIN_VISTAS = 4, LADO = 5, total = 0;
+    var vecinos = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+    var nxy = nx * ny;
+    function lleno(x, y, z) {
+      if (z < 0) return true;                      // debajo está la mesa
+      if (x < 0 || y < 0 || x >= nx || y >= ny || z >= nz) return false;
+      return ocup[z * nxy + y * nx + x] > 0.5;
+    }
+    var grises = vistas.map(function (v) { return luminancia(v.imagen); });
+    var revisar = null;                            // null = revisar toda la superficie
+    var M = LADO * LADO, parche = new Float32Array(M), offs = [];
+    for (var a = 0; a < LADO; a++) for (var b = 0; b < LADO; b++) offs.push([(a - (LADO - 1) / 2) * paso * 0.55, (b - (LADO - 1) / 2) * paso * 0.55]);
+
+    for (var capa = 0; capa < maxCapas; capa++) {
+      // 1. superficie actual y su normal (hacia los vecinos vacíos)
+      var sup = [], x, y, z, k;
+      for (z = 0; z < nz; z++) for (y = 0; y < ny; y++) for (x = 0; x < nx; x++) {
+        var idx = z * nxy + y * nx + x;
+        if (!(ocup[idx] > 0.5)) continue;
+        var n = [0, 0, 0], esSup = false;
+        for (k = 0; k < 6; k++) {
+          var vv = vecinos[k];
+          if (!lleno(x + vv[0], y + vv[1], z + vv[2])) { esSup = true; n[0] += vv[0]; n[1] += vv[1]; n[2] += vv[2]; }
+        }
+        if (!esSup) continue;
+        // normal más suave: suma de las direcciones hacia todos los vecinos
+        // vacíos en un cubo de 5x5x5
+        n = [0, 0, 0];
+        for (var c3 = -2; c3 <= 2; c3++) for (var b3 = -2; b3 <= 2; b3++) for (var a3 = -2; a3 <= 2; a3++) {
+          if (!lleno(x + a3, y + b3, z + c3)) { n[0] += a3; n[1] += b3; n[2] += c3; }
+        }
+        var ln = norma(n);
+        sup.push({ i: idx, x: x, y: y, z: z, p: [origen[0] + (x + 0.5) * paso, origen[1] + (y + 0.5) * paso, origen[2] + (z + 0.5) * paso],
+          n: ln > 0 ? escalar(n, 1 / ln) : [0, 0, 1], suma: new Float32Array(M), c: 0 });
+      }
+      var candidatos = revisar ? sup.filter(function (sv) { return revisar.has(sv.i); }) : sup;
+      if (!candidatos.length) break;
+      // ejes del plano tangente de cada candidato
+      candidatos.forEach(function (sv) {
+        var ref = Math.abs(sv.n[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+        sv.e1 = unit(cruz(sv.n, ref)); sv.e2 = cruz(sv.n, sv.e1);
+      });
+      // 2. en cada foto: profundidad de la superficie (para saber qué se ve) y parches
+      camaras.forEach(function (cam, ci) {
+        var img = grises[ci], w = img.width, h = img.height, g = img.data;
+        var prof = new Float32Array(w * h).fill(Infinity), j, dx, dy;
+        for (j = 0; j < sup.length; j++) {
+          var q = proyectar(cam.pose, sup[j].p);
+          if (q[2] <= 0) continue;
+          var rad = Math.max(1, Math.ceil(0.6 * cam.pose.f * paso / q[2]));
+          var u0 = Math.round(q[0]), v0 = Math.round(q[1]);
+          for (dy = -rad; dy <= rad; dy++) for (dx = -rad; dx <= rad; dx++) {
+            var uu = u0 + dx, vv2 = v0 + dy;
+            if (uu < 0 || vv2 < 0 || uu >= w || vv2 >= h) continue;
+            var o = vv2 * w + uu;
+            if (q[2] < prof[o]) prof[o] = q[2];
+          }
+        }
+        var C = cam.pose.C;
+        for (j = 0; j < candidatos.length; j++) {
+          var sv = candidatos[j], pc = proyectar(cam.pose, sv.p);
+          var u = Math.round(pc[0]), v = Math.round(pc[1]);
+          if (pc[2] <= 0 || u < 1 || v < 1 || u >= w - 1 || v >= h - 1) continue;
+          if (pc[2] > prof[v * w + u] + 1.5 * paso) continue;          // tapado por otra parte
+          var dir = unit(resta(C, sv.p));
+          if (sv.n[0] * dir[0] + sv.n[1] * dir[1] + sv.n[2] * dir[2] < 0.5) continue;
+          var media = 0, m;
+          for (m = 0; m < M; m++) {
+            var P = [sv.p[0] + offs[m][0] * sv.e1[0] + offs[m][1] * sv.e2[0],
+                     sv.p[1] + offs[m][0] * sv.e1[1] + offs[m][1] * sv.e2[1],
+                     sv.p[2] + offs[m][0] * sv.e1[2] + offs[m][1] * sv.e2[2]];
+            var qq = proyectar(cam.pose, P);
+            parche[m] = bilineal(g, w, h, qq[0], qq[1]);
+            media += parche[m];
+          }
+          media /= M;
+          var ss = 0;
+          for (m = 0; m < M; m++) { parche[m] -= media; ss += parche[m] * parche[m]; }
+          var desv = Math.sqrt(ss / M);
+          if (desv < 3) continue;                                       // sin dibujo: no opina
+          for (m = 0; m < M; m++) sv.suma[m] += parche[m] / (desv * Math.sqrt(M));
+          sv.c++;
+        }
+      });
+      // 3. correlación promedio entre fotos: (|Σp|² - n) / (n(n-1))
+      var nccDe = new Map();
+      candidatos.forEach(function (sv) {
+        if (sv.c < MIN_VISTAS) return;
+        var s2 = 0;
+        for (var m = 0; m < M; m++) s2 += sv.suma[m] * sv.suma[m];
+        sv.ncc = (s2 - sv.c) / (sv.c * (sv.c - 1));
+        nccDe.set(sv.i, sv.ncc);
+      });
+      // 4. se excava solo si el vóxel Y sus vecinos no calzan: un hundido es una
+      //    zona entera que no calza; un punto suelto suele ser ruido de la foto
+      var quitar = [];
+      candidatos.forEach(function (sv) {
+        if (sv.ncc == null || sv.ncc >= umbral) return;
+        var suma = 0, cant = 0;
+        for (var dz = -1; dz <= 1; dz++) for (var dy2 = -1; dy2 <= 1; dy2++) for (var dx2 = -1; dx2 <= 1; dx2++) {
+          var X = sv.x + dx2, Y = sv.y + dy2, Z = sv.z + dz;
+          if (X < 0 || Y < 0 || Z < 0 || X >= nx || Y >= ny || Z >= nz) continue;
+          var v = nccDe.get(Z * nxy + Y * nx + X);
+          if (v != null) { suma += v; cant++; }
+        }
+        if (cant >= 3 && suma / cant < umbral) quitar.push(sv);
+      });
+      if (!quitar.length) break;
+      revisar = new Set();
+      quitar.forEach(function (sv) {
+        ocup[sv.i] = 0;
+        for (var dz = -1; dz <= 1; dz++) for (var dy2 = -1; dy2 <= 1; dy2++) for (var dx2 = -1; dx2 <= 1; dx2++) {
+          var X = sv.x + dx2, Y = sv.y + dy2, Z = sv.z + dz;
+          if (X >= 0 && Y >= 0 && Z >= 0 && X < nx && Y < ny && Z < nz) revisar.add(Z * nxy + Y * nx + X);
+        }
+      });
+      total += quitar.length;
+    }
+    return total;
+  }
+
+  function luminancia(img) {
+    var p = promediar(img), n = p.width * p.height, g = new Float32Array(n);
+    for (var i = 0; i < n; i++) g[i] = 0.299 * p.data[i * 4] + 0.587 * p.data[i * 4 + 1] + 0.114 * p.data[i * 4 + 2];
+    return { width: p.width, height: p.height, data: g };
+  }
+
+  function bilineal(g, w, h, x, y) {
+    x = Math.min(w - 1.001, Math.max(0, x)); y = Math.min(h - 1.001, Math.max(0, y));
+    var x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, k = y0 * w + x0;
+    return (g[k] * (1 - fx) + g[k + 1] * fx) * (1 - fy) + (g[k + w] * (1 - fx) + g[k + w + 1] * fx) * fy;
+  }
+
+  function promediar(img) {
+    var w = img.width, h = img.height, d = img.data, o = new Uint8ClampedArray(d.length), x, y, dx, dy;
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+      var r = 0, g = 0, b = 0, c = 0;
+      for (dy = -1; dy <= 1; dy++) for (dx = -1; dx <= 1; dx++) {
+        var xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+        var k = (yy * w + xx) * 4;
+        r += d[k]; g += d[k + 1]; b += d[k + 2]; c++;
+      }
+      var q = (y * w + x) * 4;
+      o[q] = r / c; o[q + 1] = g / c; o[q + 2] = b / c; o[q + 3] = 255;
+    }
+    return { width: w, height: h, data: o };
   }
 
   /** Normales por vértice, apuntando hacia afuera. */

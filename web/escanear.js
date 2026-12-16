@@ -214,7 +214,7 @@ function actualizarEstado(r) {
 // ---------------- malla ----------------
 $('btnMalla').onclick = async () => {
   if (fotos.length < MIN_FOTOS) return;
-  mostrar('Creando la malla 3D… (puede tardar unos segundos)');
+  mostrar('Creando la malla 3D… en el celular puede tardar entre 10 y 30 segundos.');
   $('btnMalla').disabled = true;
   await new Promise(res => setTimeout(res, 50));
   try {

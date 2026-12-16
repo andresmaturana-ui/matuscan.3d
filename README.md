@@ -23,9 +23,11 @@ ArUco; la app usa esos marcadores para saber la escala real (mm) y la posición 
 
 Cómo funciona (`web/reconstruir.js`): con el pad se calcula el lente de la cámara y su posición en cada foto;
 en cada foto se separa el objeto del papel blanco (también en sombra) y de la mesa, y se "talla" una grilla de vóxeles sobre el
-círculo (lo que cae sobre fondo en alguna foto se borra). El volumen que queda se convierte en malla
-(Surface Nets). Es un método por siluetas: no ve huecos ni concavidades (el interior de una taza), y el objeto
-no debe ser blanco.
+círculo (lo que cae sobre fondo en alguna foto se borra). Después viene una segunda pasada por textura: un
+parche de 3 mm de la superficie se compara entre fotos (correlación normalizada) y, donde el dibujo no coincide,
+se excava. Así aparecen hundidos que la silueta no ve (el ombligo de una naranja). El volumen final se convierte en
+malla (Surface Nets) y se pinta con los colores de las fotos. Limitaciones: el objeto no debe ser blanco, las zonas
+de un color parejo sin dibujo no se pueden excavar, y los brillos fuertes confunden la comparación.
 
 ## Página de prueba del pad
 
@@ -42,8 +44,8 @@ npm test
 
 Genera fotos sintéticas del pad en perspectiva (frontal, inclinada, girada, rasante y con un objeto
 tapando marcadores) y verifica que el detector encuentre los marcadores y mida la regla de 100 mm
-con menos de 0,5 mm de error. Además `tests/test_3d.js` renderiza una caja roja de 50×40×70 mm con una esfera encima, con sombras, desde 30 cámaras
-y verifica que la malla salga con esas medidas (±5 mm). Requiere Playwright con Chromium, `python3` con `numpy` y `pillow`, `pdftoppm` (poppler) y Node.
+con menos de 0,5 mm de error. Además `tests/test_3d.js` renderiza, con sombras y desde 30 cámaras, una caja roja de 50×40×70 mm con una esfera encima y una "naranja"
+con textura y un hundido de 10 mm arriba; verifica las medidas (±5 mm) y que el hundido aparezca sin excavar de más. Requiere Playwright con Chromium, `python3` con `numpy` y `pillow`, `pdftoppm` (poppler) y Node.
 
 ## Créditos
 
