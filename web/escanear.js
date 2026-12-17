@@ -1,6 +1,6 @@
 /* matuscan.3d - captura de fotos alrededor del objeto y creación de la malla 3D. */
-import { mostrarMalla } from './visor.js?v=2026.12.16-17';
-import { guardarEscaneo, listarEscaneos, leerEscaneo, borrarEscaneo, zipEscaneo, descargar, rehacerEscaneo } from './guardar.js?v=2026.12.16-17';
+import { mostrarMalla } from './visor.js?v=2026.12.17-1';
+import { guardarEscaneo, listarEscaneos, leerEscaneo, borrarEscaneo, zipEscaneo, descargar, rehacerEscaneo } from './guardar.js?v=2026.12.17-1';
 
 const ANCHO_PROCESO = 800;     // px: tamaño con que se guardan y analizan las fotos
 // Tres vueltas: baja (casi a ras de mesa), media e "desde arriba".
@@ -309,7 +309,15 @@ $('btnMalla').onclick = async () => {
     const caja = Reconstruir.caja(res.malla);
     log('malla:', res.malla.caras.length, 'caras,', res.voxeles.llenos, 'vóxeles, lente', Math.round(res.focal.f), res.focal.estimada ? '(estimado)' : '(típico)',
       'modo oscuro', res.modoOscuro, 'medidas', caja.tam.map(v => Math.round(v)), 'en', Math.round(performance.now() - t), 'ms');
-    if (!res.malla.caras.length) throw new Error('No quedó nada del objeto. Puede pasar si el objeto es blanco, o del mismo color que la mesa. Prueba con una mesa de otro color y activa "Ver lo que detecta": el objeto debería salir en rosado.');
+    if (!res.malla.caras.length) {
+      // se guardan igual las fotos: sirven para mandar el ZIP o rehacer la malla después
+      try {
+        actual = await guardarEscaneo({ fotos, res, metodo, nombre: 'Escaneo sin malla ' + new Date().toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' }) });
+        log('guardado sin malla:', actual.id);
+        refrescarLista();
+      } catch (e2) { log('no se pudo guardar:', String(e2 && e2.message || e2)); }
+      throw new Error('No quedó nada del objeto.' + (actual ? ' Las fotos quedaron guardadas en "Mis escaneos": toca "Descargar ZIP" ahí y mándamelo.' : '') + ' Puede pasar si el objeto es blanco, o del mismo color que la mesa. Activa "Ver lo que detecta": el objeto debería salir en rosado.');
+    }
     avisar(res.modoOscuro ? 'El objeto es oscuro y la app lo confundió con sombra, así que lo armé de nuevo con más cuidado. Puede traer un poco de sombra pegada en la base. Para mejorarlo, usa luz pareja y una mesa de color claro (no blanca).' : null, 'info');
     mostrarEnVisor(res.malla);
     try {
@@ -397,7 +405,11 @@ async function refrescarLista() {
     div.innerHTML = `<span class="info"><b></b>${reg.fotos.length} fotos · ${m} mm</span>
       <button data-a="ver">Ver en 3D</button><button class="sec" data-a="rehacer">Rehacer malla</button><button class="sec" data-a="zip">Descargar ZIP</button><button class="sec" data-a="borrar">Borrar</button>`;
     div.querySelector('b').textContent = reg.nombre;
-    div.querySelector('[data-a=ver]').onclick = () => { actual = reg; mostrarEnVisor(reg.malla); };
+    div.querySelector('[data-a=ver]').onclick = () => {
+      actual = reg;
+      if (!reg.malla?.caras?.length) return avisar('Este escaneo no tiene malla. Toca "Descargar ZIP" y mándamelo, o prueba "Rehacer malla".', 'info');
+      mostrarEnVisor(reg.malla);
+    };
     div.querySelector('[data-a=zip]').onclick = () => bajarZip(reg);
     div.querySelector('[data-a=rehacer]').onclick = async () => {
       const metodo = $('metodo').value;

@@ -77,7 +77,7 @@ export async function guardarEscaneo({ nombre, fotos, res, metodo }) {
     Hs: fotos.map(f => f.H),
     camaras: res.camaras.map(c => ({ R: c.R, t: c.t, C: c.C, azimut: c.azimut, elevacion: c.elevacion })),
     malla: res.malla,
-    medidas: [caja.tam[0], caja.tam[1], Math.max(0, caja.max[2])]
+    medidas: [caja.tam[0], caja.tam[1], Math.max(0, caja.max[2])].map(v => Number.isFinite(v) ? v : 0)
   };
   await tx('readwrite', s => s.put(registro));
   return registro;
