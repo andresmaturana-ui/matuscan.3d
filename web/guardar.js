@@ -132,8 +132,14 @@ export async function zipEscaneo(reg, layout) {
   // fotos en resolución completa (si hay) y la matriz H llevada a esa resolución
   const info = [];
   for (let i = 0; i < reg.fotos.length; i++) {
-    const c = reg.completas?.[i];
-    const blob = await leerBlob(aBlob(c?.blob) || aBlob(reg.fotos[i]));
+    let c = reg.completas?.[i], blob;
+    try {
+      blob = await leerBlob(aBlob(c?.blob) || aBlob(reg.fotos[i]));
+    } catch (e) {
+      // la foto grande se perdió: se usa la chica (si también se perdió, error)
+      c = null;
+      blob = await leerBlob(aBlob(reg.fotos[i]));
+    }
     const W = c?.ancho || reg.ancho, Hh = c?.alto || reg.alto;
     const sx = W / reg.ancho, sy = Hh / reg.alto, H = reg.Hs[i];
     info.push({ W, Hh, H: [H[0].map(v => v * sx), H[1].map(v => v * sy), H[2].slice()], s: sx });
@@ -200,7 +206,7 @@ export function descargar(blob, nombre) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = nombre; a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  setTimeout(() => URL.revokeObjectURL(url), 120000);
 }
 
 /** Vuelve a crear la malla de un escaneo guardado con el método elegido y la guarda. */

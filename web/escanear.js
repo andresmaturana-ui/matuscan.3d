@@ -1,6 +1,6 @@
 /* matuscan.3d - captura de fotos alrededor del objeto y creación de la malla 3D. */
-import { mostrarMalla } from './visor.js?v=2026.12.16-16';
-import { guardarEscaneo, listarEscaneos, leerEscaneo, borrarEscaneo, zipEscaneo, descargar, rehacerEscaneo } from './guardar.js?v=2026.12.16-16';
+import { mostrarMalla } from './visor.js?v=2026.12.16-17';
+import { guardarEscaneo, listarEscaneos, leerEscaneo, borrarEscaneo, zipEscaneo, descargar, rehacerEscaneo } from './guardar.js?v=2026.12.16-17';
 
 const ANCHO_PROCESO = 800;     // px: tamaño con que se guardan y analizan las fotos
 // Tres vueltas: baja (casi a ras de mesa), media e "desde arriba".
@@ -424,12 +424,28 @@ async function refrescarLista() {
   });
 }
 
+let urlZip = null;
 async function bajarZip(reg) {
   if (!reg) return;
+  avisar('Preparando el ZIP… puede tardar unos segundos.', 'info');
   mostrar('Preparando el ZIP…');
-  const blob = await zipEscaneo(reg, layout);
-  descargar(blob, 'matuscan_' + reg.id + '.zip');
-  mostrar('ZIP listo: fotos, posiciones de cámara (camaras.json y transforms.json) y malla.');
+  try {
+    const blob = await zipEscaneo(reg, layout);
+    const nombre = 'matuscan_' + reg.id + '.zip';
+    log('zip listo', nombre, (blob.size / 1e6).toFixed(1) + ' MB');
+    // En iPhone la descarga automática a veces no parte (el toque "venció"
+    // mientras se armaba el ZIP): se deja también un botón para tocar.
+    if (urlZip) URL.revokeObjectURL(urlZip);
+    urlZip = URL.createObjectURL(blob);
+    const enlace = `<a class="btn ancho" href="${urlZip}" download="${nombre}" style="display:block;text-align:center;margin-top:8px">Guardar ZIP (${(blob.size / 1e6).toFixed(0)} MB)</a>`;
+    avisar('ZIP listo. Si no se descargó solo, toca aquí:' + enlace, 'info');
+    mostrar('ZIP listo.' + enlace);
+    descargar(blob, nombre);
+  } catch (e) {
+    log('error zip', e && e.message);
+    avisar('<b>No pude armar el ZIP.</b><br>' + (e && e.message ? e.message : e));
+    mostrar('No pude armar el ZIP.');
+  }
 }
 
 function nuevoEscaneo() {
