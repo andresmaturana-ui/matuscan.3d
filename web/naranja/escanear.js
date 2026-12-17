@@ -1,0 +1,255 @@
+/* matuscan.3d - captura de fotos alrededor del objeto y creación de la malla 3D. */
+import { mostrarMalla } from './visor.js?v=naranja';
+
+const ANCHO_PROCESO = 800;     // px: tamaño con que se guardan y analizan las fotos
+// Tres vueltas: baja (casi a ras de mesa), media e "desde arriba".
+const VUELTAS = [
+  { id: 'b', nombre: 'baja', desde: 0, hasta: 30, sectores: 12 },
+  { id: 'm', nombre: 'media', desde: 30, hasta: 58, sectores: 12 },
+  { id: 'a', nombre: 'desde arriba', desde: 58, hasta: 91, sectores: 6 }
+];
+const MIN_FOTOS = 8;
+
+const $ = (id) => document.getElementById(id);
+const lienzo = $('lienzo'), capa = $('capa'), cobertura = $('cobertura'), video = $('video');
+const ctx = lienzo.getContext('2d');
+const ctxCapa = capa.getContext('2d');
+const ctxCob = cobertura.getContext('2d');
+const proceso = document.createElement('canvas');
+const ctxProceso = proceso.getContext('2d', { willReadFrequently: true });
+
+let detector = null, layout = null;
+let enVivo = false, ultimo = null, ultimaFoto = 0;
+let fotos = [];                // { imagen, H, azimut, elevacion }
+let visor = null, ultimaMalla = null;
+
+const layoutListo = fetch('../../pad/pad_layout.json').then(r => r.json()).then(l => { layout = l; detector = Pad.crearDetector(l); });
+
+function mostrar(html) { $('estado').innerHTML = html; }
+
+function focalActual(w, h) {
+  if (fotos.length >= 4) return Reconstruir.estimarFocal(fotos.map(f => f.H), w, h).f;
+  return 0.8 * Math.max(w, h);
+}
+
+function vuelta(el) { return VUELTAS.find(v => el < v.hasta) || VUELTAS[VUELTAS.length - 1]; }
+function celda(az, el) {
+  const v = vuelta(el);
+  return v.id + Math.floor(((az % 360) + 360) % 360 / (360 / v.sectores));
+}
+
+// ---------------- cámara ----------------
+$('btnCamara').onclick = async () => {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    mostrar('<span class="malo">Este navegador no permite usar la cámara aquí. La página debe abrirse con https.</span>');
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false
+    });
+    video.srcObject = stream;
+    await video.play();
+    await layoutListo;
+    enVivo = true;
+    $('btnFoto').disabled = false;
+    $('btnCamara').textContent = 'Cámara abierta';
+    $('btnCamara').disabled = true;
+    requestAnimationFrame(cuadro);
+  } catch (e) {
+    mostrar('<span class="malo">No pude abrir la cámara: ' + e.message + '</span>');
+  }
+};
+
+function cuadro() {
+  if (!enVivo) return;
+  if (video.videoWidth) {
+    const w = video.videoWidth, h = video.videoHeight;
+    if (lienzo.width !== w) { lienzo.width = capa.width = w; lienzo.height = capa.height = h; }
+    ctx.drawImage(video, 0, 0);
+    const r = analizar(video, w, h);
+    ultimo = r;
+    dibujarCapa(r, w / r.imagen.width);
+    if ($('auto').checked && r.util && performance.now() - ultimaFoto > 500 && !tomadas().has(celda(r.pose.azimut, r.pose.elevacion))) {
+      guardar(r);
+    }
+    actualizarEstado(r);
+  }
+  requestAnimationFrame(cuadro);
+}
+
+function analizar(fuente, w, h) {
+  const esc = Math.min(1, ANCHO_PROCESO / Math.max(w, h));
+  proceso.width = Math.round(w * esc);
+  proceso.height = Math.round(h * esc);
+  ctxProceso.drawImage(fuente, 0, 0, proceso.width, proceso.height);
+  const imagen = ctxProceso.getImageData(0, 0, proceso.width, proceso.height);
+  const r = detector.analizar(imagen);
+  r.imagen = imagen;
+  if (r.H) {
+    r.pose = Reconstruir.pose(r.H, focalActual(imagen.width, imagen.height), imagen.width, imagen.height);
+    r.util = r.marcadores.length >= 4 && r.errorPx < 3 && r.pose.elevacion > 5;
+  }
+  return r;
+}
+
+function tomadas() { return new Set(fotos.map(f => celda(f.azimut, f.elevacion))); }
+
+function guardar(r) {
+  fotos.push({ imagen: r.imagen, H: r.H, azimut: r.pose.azimut, elevacion: r.pose.elevacion });
+  ultimaFoto = performance.now();
+  // recalcular ángulos de todas con la focal nueva
+  if (fotos.length >= 4) {
+    const { width: w, height: h } = fotos[0].imagen;
+    const f = focalActual(w, h);
+    fotos.forEach(ft => { const p = Reconstruir.pose(ft.H, f, w, h); ft.azimut = p.azimut; ft.elevacion = p.elevacion; });
+  }
+  $('btnMalla').disabled = fotos.length < MIN_FOTOS;
+  dibujarCobertura();
+  if (navigator.vibrate) navigator.vibrate(30);
+}
+
+$('btnFoto').onclick = () => {
+  if (ultimo?.util) guardar(ultimo);
+  else mostrar('<span class="meh">No veo bien el pad: acércate o muestra más marcadores.</span>');
+};
+
+// ---------------- subir fotos ----------------
+$('archivos').onchange = async (ev) => {
+  await layoutListo;
+  const archivos = [...ev.target.files];
+  let malas = 0;
+  for (let i = 0; i < archivos.length; i++) {
+    mostrar(`Analizando foto ${i + 1} de ${archivos.length}…`);
+    const img = await cargarImagen(archivos[i]);
+    const r = analizar(img, img.naturalWidth, img.naturalHeight);
+    if (r.H && r.marcadores.length >= 3) {
+      if (fotos.length && (r.imagen.width !== fotos[0].imagen.width || r.imagen.height !== fotos[0].imagen.height)) { malas++; continue; }
+      guardar(r);
+      lienzo.width = capa.width = img.naturalWidth; lienzo.height = capa.height = img.naturalHeight;
+      ctx.drawImage(img, 0, 0);
+      dibujarCapa(r, img.naturalWidth / r.imagen.width);
+    } else malas++;
+    await new Promise(res => setTimeout(res, 0));
+  }
+  mostrar(`${fotos.length} fotos listas` + (malas ? ` · <span class="meh">${malas} sin pad visible o de otro tamaño (se ignoraron)</span>` : ''));
+  ev.target.value = '';
+};
+
+function cargarImagen(archivo) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(img.src); res(img); };
+    img.onerror = rej;
+    img.src = URL.createObjectURL(archivo);
+  });
+}
+
+// ---------------- dibujo ----------------
+function dibujarCapa(r, esc) {
+  ctxCapa.clearRect(0, 0, capa.width, capa.height);
+  const g = Math.max(2, capa.width / 400);
+  ctxCapa.lineWidth = g;
+  ctxCapa.strokeStyle = '#4cd964';
+  r.marcadores.forEach(m => poligono(m.corners.map(c => [c.x * esc, c.y * esc])));
+  if (!r.H) return;
+  const P = (x, y) => { const p = Pad.aplicar(r.H, [x, y]); return [p[0] * esc, p[1] * esc]; };
+  const a = layout.hoja.ancho / 2, b = layout.hoja.alto / 2;
+  ctxCapa.strokeStyle = r.util ? '#2a9df4' : '#ffcc00';
+  poligono([P(-a, b), P(a, b), P(a, -b), P(-a, -b)]);
+  ctxCapa.strokeStyle = 'rgba(255,204,0,0.9)';
+  poligono(Array.from({ length: 48 }, (_, i) => P(60 * Math.cos(i / 24 * Math.PI), 60 * Math.sin(i / 24 * Math.PI))));
+}
+
+function poligono(pts) {
+  ctxCapa.beginPath();
+  pts.forEach((p, i) => i ? ctxCapa.lineTo(p[0], p[1]) : ctxCapa.moveTo(p[0], p[1]));
+  ctxCapa.closePath();
+  ctxCapa.stroke();
+}
+
+/** Tres anillos: afuera = vuelta baja, medio = vuelta media, centro = desde arriba. Verde = foto tomada. */
+function dibujarCobertura(actual) {
+  const c = ctxCob, W = cobertura.width, cx = W / 2;
+  c.clearRect(0, 0, W, W);
+  c.fillStyle = 'rgba(0,0,0,0.55)';
+  c.beginPath(); c.arc(cx, cx, cx, 0, 2 * Math.PI); c.fill();
+  const hechas = tomadas();
+  const radios = { b: [cx - 6, cx - 36], m: [cx - 40, cx - 70], a: [cx - 74, cx - 100] };
+  VUELTAS.forEach(v => {
+    const [rExt, rInt] = radios[v.id];
+    for (let s = 0; s < v.sectores; s++) {
+      // azimut 0 = eje X del pad (derecha); en pantalla, Y del pad hacia arriba
+      const a0 = -(s + 1) * 2 * Math.PI / v.sectores, a1 = -s * 2 * Math.PI / v.sectores;
+      c.beginPath();
+      c.arc(cx, cx, rExt, a0 + 0.03, a1 - 0.03);
+      c.arc(cx, cx, rInt, a1 - 0.03, a0 + 0.03, true);
+      c.closePath();
+      c.fillStyle = hechas.has(v.id + s) ? '#4cd964' : 'rgba(255,255,255,0.18)';
+      c.fill();
+    }
+  });
+  if (actual) {
+    const [rExt, rInt] = radios[vuelta(actual.elevacion).id];
+    const ang = -actual.azimut * Math.PI / 180, r = (rExt + rInt) / 2;
+    c.fillStyle = '#ff2d95';
+    c.beginPath(); c.arc(cx + r * Math.cos(ang), cx + r * Math.sin(ang), 10, 0, 2 * Math.PI); c.fill();
+  }
+  c.fillStyle = '#fff';
+  c.font = 'bold 26px system-ui';
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(String(fotos.length), cx, cx);
+}
+
+function actualizarEstado(r) {
+  dibujarCobertura(r.pose);
+  const hechas = [...tomadas()];
+  let msg = `Fotos: <b>${fotos.length}</b> · ` + VUELTAS.map(v => `${v.nombre} ${hechas.filter(k => k[0] === v.id).length}/${v.sectores}`).join(' · ');
+  if (!r.H) msg += '<br><span class="malo">No veo el pad.</span> Aléjate un poco para que se vea la hoja completa.';
+  else if (!r.util) msg += '<br><span class="meh">Veo el pad, pero no lo suficiente.</span> Muestra más marcadores.';
+  else msg += `<br><span class="ok">Pad OK</span> · estás en la vuelta <b>${vuelta(r.pose.elevacion).nombre}</b> (altura ${Math.round(r.pose.elevacion)}°)`;
+  mostrar(msg);
+}
+
+// ---------------- malla ----------------
+$('btnMalla').onclick = async () => {
+  if (fotos.length < MIN_FOTOS) return;
+  mostrar('Creando la malla 3D… en el celular puede tardar entre 10 y 30 segundos.');
+  $('btnMalla').disabled = true;
+  await new Promise(res => setTimeout(res, 50));
+  try {
+    const res = Reconstruir.reconstruir(fotos.map(f => ({ imagen: f.imagen, H: f.H })), { resolucion: 96 });
+    if (!res.malla.caras.length) throw new Error('No quedó nada del objeto. Revisa que el objeto no sea blanco y que se vea sobre la hoja.');
+    ultimaMalla = res.malla;
+    const caja = Reconstruir.caja(res.malla);
+    $('medidas').textContent = `Medidas aprox.: ${caja.tam[0].toFixed(0)} × ${caja.tam[1].toFixed(0)} × ${Math.max(0, caja.max[2]).toFixed(0)} mm · ${res.malla.caras.length} caras`;
+    $('panel3d').classList.add('visible');
+    visor?.destruir();
+    visor = mostrarMalla($('visor'), res.malla, { modo: 'color' });
+    marcarModo('color');
+    mostrar(`Malla lista con ${fotos.length} fotos` + (res.focal.estimada ? '' : ' · <span class="meh">no pude calcular bien el lente; toma fotos más inclinadas</span>'));
+  } catch (e) {
+    mostrar('<span class="malo">No pude crear la malla: ' + e.message + '</span>');
+  }
+  $('btnMalla').disabled = fotos.length < MIN_FOTOS;
+};
+
+function marcarModo(modo) {
+  document.querySelectorAll('[data-modo]').forEach(b => b.classList.toggle('activo', b.dataset.modo === modo));
+}
+document.querySelectorAll('[data-modo]').forEach(b => b.onclick = () => { visor?.setModo(b.dataset.modo); marcarModo(b.dataset.modo); });
+$('btnVolver').onclick = () => $('panel3d').classList.remove('visible');
+$('btnObj').onclick = () => {
+  if (!ultimaMalla) return;
+  const url = URL.createObjectURL(new Blob([Reconstruir.aOBJ(ultimaMalla)], { type: 'text/plain' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = 'matuscan.obj'; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+$('btnReiniciar').onclick = () => {
+  fotos = [];
+  $('btnMalla').disabled = true;
+  dibujarCobertura();
+  mostrar('Listo, empecemos de nuevo.');
+};
+dibujarCobertura();

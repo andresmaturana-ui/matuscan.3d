@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>matuscan.3d · escanear</title>
+  <script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js" } }</script>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #111; color: #eee; }
+    header { padding: 10px 14px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    header h1 { font-size: 16px; margin: 0 auto 0 0; }
+    header a { color: #8ab4ff; font-size: 14px; }
+    button, label.btn { background: #2a6df4; color: #fff; border: 0; border-radius: 8px; padding: 9px 14px; font-size: 15px; cursor: pointer; }
+    button.sec, label.btn.sec { background: #333; }
+    button:disabled { opacity: .45; }
+    button.activo { outline: 2px solid #4cd9ff; }
+    #escena { position: relative; width: 100%; max-width: 900px; margin: 0 auto; background: #000; }
+    #escena canvas { display: block; width: 100%; height: auto; }
+    #capa { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #escena #cobertura { position: absolute; right: 8px; top: 8px; left: auto; width: 110px; height: 110px; }
+    #barra { display: flex; gap: 8px; padding: 10px 14px; max-width: 900px; margin: 0 auto; flex-wrap: wrap; align-items: center; }
+    #barra .grande { font-size: 18px; padding: 12px 20px; }
+    #estado { padding: 0 14px 10px; font-size: 15px; line-height: 1.5; max-width: 900px; margin: 0 auto; }
+    .ok { color: #4cd964; } .malo { color: #ff6b6b; } .meh { color: #ffcc00; }
+    #ayuda { padding: 0 14px 20px; color: #aaa; font-size: 14px; max-width: 900px; margin: 0 auto; }
+    #ayuda li { margin-bottom: 4px; }
+    #panel3d { display: none; position: fixed; inset: 0; background: #101418; z-index: 10; flex-direction: column; }
+    #panel3d.visible { display: flex; }
+    #panel3d .arriba { display: flex; gap: 8px; padding: 10px; flex-wrap: wrap; align-items: center; }
+    #panel3d .medidas { margin-left: auto; font-size: 14px; color: #ccc; }
+    #visor { flex: 1; min-height: 0; touch-action: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>matuscan.3d · escanear <small style="color:#fa0;font-size:12px">versión naranja (16-dic)</small></h1>
+    <a href="../index.html">Prueba del pad</a>
+  </header>
+  <div id="escena">
+    <canvas id="lienzo"></canvas>
+    <canvas id="capa"></canvas>
+    <canvas id="cobertura" width="240" height="240"></canvas>
+  </div>
+  <div id="barra">
+    <button id="btnCamara" class="grande">Abrir cámara</button>
+    <button id="btnFoto" class="sec" disabled>Foto</button>
+    <label><input id="auto" type="checkbox" checked> Fotos automáticas</label>
+    <label class="btn sec">Subir fotos<input id="archivos" type="file" accept="image/*" multiple hidden></label>
+    <button id="btnMalla" class="grande" disabled>Crear malla 3D</button>
+    <button id="btnReiniciar" class="sec">Empezar de nuevo</button>
+  </div>
+  <div id="estado">Pon el objeto en el círculo del pad y abre la cámara.</div>
+  <div id="ayuda">
+    <ol>
+      <li>Pon el pad sobre una mesa de color distinto al blanco, con buena luz y sin sombras fuertes.</li>
+      <li>Pon el objeto dentro del círculo. Funciona mejor con objetos de color (no blancos).</li>
+      <li>Da <b>tres vueltas</b> alrededor del objeto: una <b>baja</b> (celular casi a la altura de la mesa), una <b>media</b>
+        (inclinado) y una <b>desde arriba</b> (casi encima del objeto). Las fotos se toman solas y el círculo de arriba a la
+        derecha se va pintando de verde: el anillo de afuera es la vuelta baja y el del centro, la de arriba.</li>
+      <li>Que el pad completo se vea en la foto y que el objeto no se salga de la hoja.</li>
+      <li>Con unas 25 fotos, toca <b>Crear malla 3D</b>. Verás el objeto con sus colores; arriba puedes cambiar a alambre.</li>
+    </ol>
+  </div>
+
+  <div id="panel3d">
+    <div class="arriba">
+      <button id="btnVolver" class="sec">← Volver</button>
+      <button data-modo="color" class="sec activo">Color</button>
+      <button data-modo="alambre" class="sec">Alambre</button>
+      <button data-modo="rayos-x" class="sec">Rayos X</button>
+      <button data-modo="solido" class="sec">Sólido</button>
+      <button id="btnObj">Descargar OBJ</button>
+      <span class="medidas" id="medidas"></span>
+    </div>
+    <div id="visor"></div>
+  </div>
+
+  <video id="video" playsinline muted hidden></video>
+  <script src="../vendor/js-aruco2/cv.js"></script>
+  <script src="../vendor/js-aruco2/aruco.js"></script>
+  <script src="pad.js?v=naranja"></script>
+  <script src="reconstruir.js?v=naranja"></script>
+  <script type="module" src="escanear.js?v=naranja"></script>
+</body>
+</html>
