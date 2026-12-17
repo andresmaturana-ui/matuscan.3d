@@ -159,15 +159,33 @@
     // se marca como 2 ("no sé") y esa foto no opina sobre ese vóxel.
     var Hi = inv3(H), A = HOJA_W / 2 - 1, B = HOJA_H / 2 - 1;
     var obj = new Uint8Array(n), fuera = new Uint8Array(n), x, y;
+    var padX = new Float32Array(n), padY = new Float32Array(n);
     for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
       i = y * w + x;
       var q = aplicarH(Hi, x, y);
+      padX[i] = q[0]; padY[i] = q[1];
       if (q[0] < -A || q[0] > A || q[1] < -B || q[1] > B) { fuera[i] = 1; continue; }
       obj[i] = esObjeto(lum[i], sat[i], papel) ? 1 : 0;
+    }
+    // Objetos blancos o crema (la tapa de una caja): casi igual de claros que
+    // el papel, pero de otro tono. Se modela el color del papel en cada punto
+    // (con la luz que cambia de un lado a otro) usando el papel de fuera del
+    // círculo, y lo que se aparta de ese tono, o brilla más que el papel, es objeto.
+    var modelo = modeloPapel(d, lum, sat, padX, padY, fuera, n);
+    if (modelo) {
+      for (i = 0; i < n; i++) {
+        if (fuera[i] || obj[i]) continue;
+        var e = evaluarModelo(modelo, padX[i], padY[i]);
+        var sm = e[0] + e[1] + e[2] + 1, s0 = d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2] + 1;
+        var dc = 100 * (Math.abs(d[i * 4] / s0 - e[0] / sm) + Math.abs(d[i * 4 + 1] / s0 - e[1] / sm) + Math.abs(d[i * 4 + 2] / s0 - e[2] / sm));
+        var lm = 0.299 * e[0] + 0.587 * e[1] + 0.114 * e[2];
+        if (dc > 2.5 || (lm > 0 && lum[i] > 1.12 * lm)) obj[i] = 1;
+      }
     }
     var radio = Math.max(1, Math.round(Math.max(w, h) / 400));
     obj = erosion(obj, w, h, radio);
     obj = dilatacion(obj, w, h, radio);
+    obj = taparHoyos(obj, fuera, padX, padY, w, h, 5 * radio);
     // Fuera de la hoja: si el color se parece al de la mesa (muestreada justo
     // alrededor de la hoja) es fondo; si no, "no sé" (2).
     var mesa = colorMesa(img, H, obj, fuera);
@@ -176,6 +194,90 @@
       obj[i] = mesa[((d[i * 4] >> 4) << 8) | ((d[i * 4 + 1] >> 4) << 4) | (d[i * 4 + 2] >> 4)] ? 0 : 2;
     }
     return { datos: obj, width: w, height: h, papel: papel };
+  }
+
+  /**
+   * Color del papel en función de la posición en el pad (mm): un polinomio de
+   * grado 2 por canal, ajustado con el papel entre 66 y 100 mm del centro
+   * (fuera del círculo del objeto), sin el negro de los marcadores.
+   */
+  function modeloPapel(d, lum, sat, padX, padY, fuera, n) {
+    var lums = [], i;
+    for (i = 0; i < n; i += 3) {
+      if (fuera[i] || sat[i] >= 0.2) continue;
+      var r = Math.hypot(padX[i], padY[i]);
+      if (r > 66 && r < 100) lums.push(lum[i]);
+    }
+    if (lums.length < 200) return null;
+    lums.sort(function (a, b) { return a - b; });
+    var minLum = 0.6 * lums[Math.floor(lums.length / 2)];
+    // ecuaciones normales: base [1, x, y, x², y², xy] con x,y en decímetros
+    var M = [], V = [[], [], []], a, b, c, cnt = 0;
+    for (a = 0; a < 6; a++) { M.push([0, 0, 0, 0, 0, 0]); V[0].push(0); V[1].push(0); V[2].push(0); }
+    for (i = 0; i < n; i += 3) {
+      if (fuera[i] || sat[i] >= 0.2 || lum[i] < minLum) continue;
+      var rr = Math.hypot(padX[i], padY[i]);
+      if (rr <= 66 || rr >= 100) continue;
+      var f = base6(padX[i], padY[i]);
+      for (a = 0; a < 6; a++) {
+        for (b = 0; b < 6; b++) M[a][b] += f[a] * f[b];
+        for (c = 0; c < 3; c++) V[c][a] += f[a] * d[i * 4 + c];
+      }
+      cnt++;
+    }
+    if (cnt < 200) return null;
+    var coef = [];
+    for (c = 0; c < 3; c++) { var s = resolver(M, V[c]); if (!s) return null; coef.push(s); }
+    return coef;
+  }
+  /**
+   * Tapa los hoyos de la silueta (partes grises o brillantes del objeto que se
+   * confunden con el papel): el papel de verdad está conectado con el papel de
+   * fuera del círculo; lo que queda encerrado por el objeto es objeto.
+   * Se cierra antes el contorno con un borde de r píxeles, que después se quita.
+   */
+  function taparHoyos(obj, fuera, padX, padY, w, h, r) {
+    var n = w * h, barrera = dilatacion(obj, w, h, r), llega = new Uint8Array(n);
+    var pila = new Int32Array(n), tope = 0, i;
+    for (i = 0; i < n; i++) {
+      if (fuera[i] || barrera[i]) continue;
+      if (padX[i] * padX[i] + padY[i] * padY[i] > 80 * 80) { llega[i] = 1; pila[tope++] = i; }
+    }
+    while (tope) {
+      i = pila[--tope];
+      var x = i % w, y = (i - x) / w;
+      var vec = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1];
+      for (var k = 0; k < 4; k++) {
+        var j = vec[k];
+        if (j < 0 || llega[j] || fuera[j] || barrera[j]) continue;
+        llega[j] = 1; pila[tope++] = j;
+      }
+    }
+    var cerrado = new Uint8Array(n);
+    for (i = 0; i < n; i++) cerrado[i] = !fuera[i] && !llega[i] ? 1 : 0;
+    cerrado = erosion(cerrado, w, h, r);
+    for (i = 0; i < n; i++) if (obj[i]) cerrado[i] = 1;
+    return cerrado;
+  }
+  function base6(x, y) { x /= 100; y /= 100; return [1, x, y, x * x, y * y, x * y]; }
+  function evaluarModelo(coef, x, y) {
+    var f = base6(x, y), out = [0, 0, 0];
+    for (var c = 0; c < 3; c++) for (var a = 0; a < 6; a++) out[c] += coef[c][a] * f[a];
+    return out;
+  }
+  /** Gauss con pivoteo para un sistema chico. */
+  function resolver(M, v) {
+    var n = v.length, A = M.map(function (fila, i) { return fila.concat([v[i]]); }), i, j, k;
+    for (i = 0; i < n; i++) {
+      var p = i;
+      for (j = i + 1; j < n; j++) if (Math.abs(A[j][i]) > Math.abs(A[p][i])) p = j;
+      if (Math.abs(A[p][i]) < 1e-9) return null;
+      var t = A[i]; A[i] = A[p]; A[p] = t;
+      for (j = i + 1; j < n; j++) { var m = A[j][i] / A[i][i]; for (k = i; k <= n; k++) A[j][k] -= m * A[i][k]; }
+    }
+    var x = new Array(n);
+    for (i = n - 1; i >= 0; i--) { var s = A[i][n]; for (j = i + 1; j < n; j++) s -= A[i][j] * x[j]; x[i] = s / A[i][i]; }
+    return x;
   }
 
   /**
