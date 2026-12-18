@@ -324,10 +324,11 @@ def reconstruir(vistas, K, dist, trabajo, calidad='normal'):
         rec.export_PLY(nube)
         return nube, rec
     pm = pycolmap.PatchMatchOptions()
-    pm.max_image_size = {'rapida': 1000, 'normal': 1400, 'alta': 2000}.get(calidad, 1400)
+    pm.max_image_size = {'rapida': 1000, 'normal': 1300, 'alta': 1800}.get(calidad, 1300)
     pm.geom_consistency = True
     pm.window_radius = 5
     pm.num_iterations = 5
+    pm.cache_size = 4   # GB de memoria para fotos y profundidades (por defecto 32: Colab tiene 12)
     log('Calculando profundidad de cada foto (PatchMatch en GPU). Es el paso más largo...')
     pycolmap.patch_match_stereo(densa, options=pm)
     fu = pycolmap.StereoFusionOptions()
@@ -335,6 +336,12 @@ def reconstruir(vistas, K, dist, trabajo, calidad='normal'):
     fu.max_reproj_error = 2.0
     fu.max_depth_error = 0.01
     fu.max_normal_error = 10
+    fu.max_image_size = pm.max_image_size
+    fu.cache_size = 4
+    fu.use_cache = True
+    # solo fusionar lo que está sobre la hoja: la mesa y el fondo también tienen textura
+    # y, si se fusionan, la nube crece a decenas de millones de puntos y se acaba la RAM
+    fu.bounding_box = (np.array([-140, -170, -10], np.float32), np.array([140, 170, 350], np.float32))
     log('Juntando las profundidades en una nube de puntos...')
     pycolmap.stereo_fusion(nube, densa, options=fu, output_type='PLY')
     P, _, _ = leer_ply_puntos(nube)
@@ -346,19 +353,38 @@ def reconstruir(vistas, K, dist, trabajo, calidad='normal'):
 
 # ------------------------------------------------------------------ malla
 def leer_ply_puntos(ruta):
-    import trimesh
-    pc = trimesh.load(ruta, process=False)
-    P = np.asarray(pc.vertices, np.float64)
-    col = None
-    try:
-        col = np.asarray(pc.colors)[:, :3]
-    except Exception:
-        pass
-    nor = None
-    try:
-        nor = np.asarray(pc.metadata['_ply_raw']['vertex']['data'][['nx', 'ny', 'nz']].tolist(), np.float64)
-    except Exception:
-        pass
+    """Lee una nube PLY (x, y, z y, si hay, normales y color) directo con numpy:
+    la nube densa puede tener millones de puntos y no debe copiarse a listas."""
+    tipos = {'float': 'f4', 'float32': 'f4', 'double': 'f8', 'float64': 'f8', 'uchar': 'u1', 'uint8': 'u1',
+             'char': 'i1', 'int8': 'i1', 'ushort': 'u2', 'short': 'i2', 'uint': 'u4', 'int': 'i4', 'int32': 'i4'}
+    with open(ruta, 'rb') as f:
+        cab, n, campos, en_vertice, formato = [], 0, [], False, ''
+        while True:
+            linea = f.readline().decode('ascii', 'ignore').strip()
+            cab.append(linea)
+            if linea.startswith('format'):
+                formato = linea.split()[1]
+            elif linea.startswith('element'):
+                en_vertice = linea.split()[1] == 'vertex'
+                if en_vertice:
+                    n = int(linea.split()[2])
+            elif linea.startswith('property') and en_vertice and 'list' not in linea:
+                _, t, nombre = linea.split()
+                campos.append((nombre, ('<' if formato == 'binary_little_endian' else '>') + tipos[t]))
+            elif linea == 'end_header' or not linea and len(cab) > 200:
+                break
+        if formato.startswith('binary'):
+            a = np.fromfile(f, dtype=np.dtype(campos), count=n)
+        else:
+            a = None
+    if a is None:   # PLY de texto: trimesh
+        import trimesh
+        pc = trimesh.load(ruta, process=False)
+        return np.asarray(pc.vertices, np.float64), None, None
+    nombres = a.dtype.names
+    P = np.stack([a['x'], a['y'], a['z']], 1).astype(np.float64)
+    nor = np.stack([a['nx'], a['ny'], a['nz']], 1).astype(np.float32) if 'nx' in nombres else None
+    col = np.stack([a['red'], a['green'], a['blue']], 1).astype(np.uint8) if 'red' in nombres else None
     return P, col, nor
 
 
@@ -692,6 +718,8 @@ def procesar(entrada, salida, trabajo='/tmp/matuscan', calidad='normal', max_fot
         except Exception as e:   # un objeto malo no detiene a los demás
             log(f'No pude con {nombre}: {e}')
             resultados[nombre] = str(e)
+        import gc
+        gc.collect()
     return resultados
 
 
