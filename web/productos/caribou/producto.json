@@ -1,0 +1,12 @@
+{
+  "nombre": "Caribou",
+  "descripcion": "Banca modular para exterior. Elige la forma y mírala en tu espacio, a tamaño real.",
+  "provisional": true,
+  "contacto": { "whatsapp": "", "email": "" },
+  "variantes": [
+    { "id": "straight", "nombre": "Recta", "modelo": "straight.glb", "medidas": [1650, 560, 400] },
+    { "id": "curve", "nombre": "Curva", "modelo": "curve.glb", "medidas": [1820, 1340, 350] },
+    { "id": "arc", "nombre": "Arco", "modelo": "arc.glb", "medidas": [1480, 1480, 350] },
+    { "id": "star", "nombre": "Estrella", "modelo": "star.glb", "medidas": [2000, 1730, 390] }
+  ]
+}

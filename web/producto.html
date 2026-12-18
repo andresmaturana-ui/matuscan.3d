@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Ver en tu espacio</title>
+  <script type="module" src="vendor/model-viewer.min.js?v=2026.12.18-2"></script>
+  <style>
+    :root { color-scheme: light; --acento: #1f6f4a; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f4f2ee; color: #1d1d1b; }
+    main { max-width: 980px; margin: 0 auto; padding: 14px; display: grid; gap: 14px; }
+    @media (min-width: 820px) { main { grid-template-columns: 1.4fr 1fr; align-items: start; padding-top: 28px; } }
+    h1 { font-size: 26px; margin: 0 0 4px; }
+    p.desc { margin: 0 0 12px; color: #555; line-height: 1.4; }
+    .visor { position: relative; background: linear-gradient(#fff, #e9e6df); border-radius: 16px; overflow: hidden; }
+    model-viewer { width: 100%; height: 62vh; max-height: 560px; min-height: 320px; --poster-color: transparent; }
+    .provisional { position: absolute; left: 10px; top: 10px; background: #fff3c4; color: #6b5300; font-size: 12px; padding: 4px 8px; border-radius: 6px; }
+    .chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+    .chip { border: 2px solid #d5d0c6; background: #fff; border-radius: 999px; padding: 8px 14px; font-size: 15px; cursor: pointer; }
+    .chip.activa { border-color: var(--acento); background: #e6f2ec; font-weight: 600; }
+    .medidas { font-size: 14px; color: #555; margin-bottom: 14px; }
+    .btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; border: 0; border-radius: 12px;
+           padding: 15px; font-size: 17px; font-weight: 600; cursor: pointer; text-decoration: none; margin-bottom: 10px; }
+    .btn.ar { background: var(--acento); color: #fff; }
+    .btn.cotizar { background: #fff; color: var(--acento); border: 2px solid var(--acento); }
+    #ar-boton { white-space: nowrap; position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); width: auto; padding: 12px 18px; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
+    .qr { display: none; background: #fff; border-radius: 12px; padding: 14px; gap: 14px; align-items: center; margin-bottom: 10px; }
+    .qr.visible { display: flex; }
+    .qr img { width: 132px; height: 132px; image-rendering: pixelated; }
+    .qr p { margin: 0; font-size: 15px; line-height: 1.4; }
+    .ayuda { font-size: 13px; color: #777; line-height: 1.4; }
+    .ayuda ol { padding-left: 18px; margin: 6px 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="visor">
+      <model-viewer id="mv" ar ar-modes="webxr scene-viewer quick-look" ar-scale="fixed" ar-placement="floor"
+        camera-controls touch-action="pan-y" auto-rotate rotation-per-second="12deg" shadow-intensity="1" shadow-softness="0.8"
+        exposure="1" interaction-prompt="none" alt="Modelo 3D del producto">
+        <button slot="ar-button" id="ar-boton" class="btn ar">📱 Ver en mi espacio</button>
+      </model-viewer>
+      <span class="provisional" id="provisional" hidden>Modelo provisional</span>
+    </div>
+    <section>
+      <h1 id="nombre">…</h1>
+      <p class="desc" id="descripcion"></p>
+      <div class="chips" id="variantes"></div>
+      <div class="medidas" id="medidas"></div>
+      <div class="qr" id="qr">
+        <img id="qrImg" alt="Código QR de esta página">
+        <p><b>Míralo en tu espacio.</b><br>Escanea este código con la cámara de tu teléfono y toca <b>Ver en mi espacio</b>.</p>
+      </div>
+      <a class="btn cotizar" id="cotizar" href="#">Cotizar este modelo</a>
+      <div class="ayuda">
+        <b>¿Cómo se usa?</b>
+        <ol>
+          <li>Elige la forma.</li>
+          <li>Toca <b>Ver en mi espacio</b> y apunta el teléfono al piso.</li>
+          <li>El mueble aparece a tamaño real: muévelo con un dedo y gíralo con dos.</li>
+        </ol>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="producto.js?v=2026.12.18-2"></script>
+</body>
+</html>
