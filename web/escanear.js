@@ -1,6 +1,7 @@
 /* matuscan.3d - captura de fotos alrededor del objeto y creación de la malla 3D. */
-import { mostrarMalla } from './visor.js?v=2026.12.17-2';
-import { guardarEscaneo, listarEscaneos, leerEscaneo, borrarEscaneo, zipEscaneo, descargar, rehacerEscaneo } from './guardar.js?v=2026.12.17-2';
+import { mostrarMalla } from './visor.js?v=2026.12.18-1';
+import { guardarEscaneo, listarEscaneos, leerEscaneo, borrarEscaneo, zipEscaneo, descargar, rehacerEscaneo } from './guardar.js?v=2026.12.18-1';
+import { puedeQuickLook, usdzDeMalla, abrirQuickLook } from './ar.js?v=2026.12.18-1';
 
 const ANCHO_PROCESO = 800;     // px: tamaño con que se guardan y analizan las fotos
 // Tres vueltas: baja (casi a ras de mesa), media e "desde arriba".
@@ -352,6 +353,37 @@ function mostrarEnVisor(malla) {
     visor = visorSimple($('visor'), malla);
   }
   marcarModo('color');
+  prepararAR(malla);
+}
+
+// ---------------- realidad aumentada ----------------
+// El USDZ se arma apenas se abre el visor: iPhone solo abre Quick Look si el
+// toque abre el archivo de inmediato (sin esperar a que se arme).
+let usdz = null, usdzMalla = null;
+async function prepararAR(malla) {
+  const b = $('btnAR');
+  usdz = null; usdzMalla = malla;
+  b.disabled = true; b.textContent = 'Preparando realidad aumentada…';
+  try {
+    const t = performance.now();
+    const blob = await usdzDeMalla(malla);
+    if (usdzMalla !== malla) return;   // ya se abrió otra malla
+    usdz = blob;
+    log('AR: USDZ listo,', Math.round(blob.size / 1024), 'KB en', Math.round(performance.now() - t), 'ms; Quick Look', puedeQuickLook() ? 'disponible' : 'no disponible');
+    b.disabled = false; b.textContent = 'Ver en mi espacio (AR)';
+  } catch (e) {
+    log('ERROR al preparar AR:', String(e && (e.stack || e.message) || e));
+    b.textContent = 'AR no disponible';
+  }
+}
+$('btnAR').onclick = () => {
+  if (!usdz) return;
+  if (puedeQuickLook()) { log('AR: abriendo Quick Look'); abrirQuickLook(usdz); }
+  else avisarAR();
+};
+$('btnUsdz').onclick = () => { if (usdz) descargar(usdz, 'matuscan.usdz'); };
+function avisarAR() {
+  $('medidas').innerHTML = 'Este navegador no abre realidad aumentada de Apple. En iPhone abre la página en Safari, o toca <b>Bajar USDZ</b> y ábrelo desde la app Archivos.';
 }
 
 /**
@@ -488,4 +520,4 @@ $('btnNuevo').onclick = nuevoEscaneo;
 $('btnZip').onclick = () => bajarZip(actual);
 refrescarLista();
 dibujarCobertura();
-window.matuscan = { fotos: () => fotos, layout: () => layout };   // para diagnóstico desde la consola
+window.matuscan = { fotos: () => fotos, layout: () => layout, verMalla: mostrarEnVisor };   // para diagnóstico desde la consola
