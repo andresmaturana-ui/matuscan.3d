@@ -383,6 +383,28 @@ def escribir_ply_puntos(ruta, P, col=None, nor=None):
         f.write(a.tobytes())
 
 
+def unido_a_la_hoja(P, col, nor, celda=2.0, hueco=3, z_apoyo=12.0):
+    """Grupos de puntos conectados (tolerando huecos de hasta ~hueco*celda mm);
+    se queda con los que bajan hasta la hoja (z < z_apoyo)."""
+    from scipy import ndimage
+    lo = P.min(0)
+    idx = np.floor((P - lo) / celda).astype(int)
+    grilla = np.zeros(idx.max(0) + 1, bool)
+    grilla[tuple(idx.T)] = True
+    gruesa = ndimage.binary_dilation(grilla, np.ones((3, 3, 3), bool), iterations=hueco)
+    etiquetas, n = ndimage.label(gruesa)
+    lab = etiquetas[tuple(idx.T)]
+    apoyados = np.unique(lab[P[:, 2] < z_apoyo])
+    if len(apoyados) == 0:
+        apoyados = [np.bincount(lab).argmax()]
+    ok = np.isin(lab, apoyados)
+    if ok.sum() < 0.2 * len(P):   # por si acaso: no borrar casi todo
+        return P, col, nor
+    if (~ok).sum():
+        log(f'  descarto {(~ok).sum()} puntos que flotan separados del objeto')
+    return P[ok], (col[ok] if col is not None else None), (nor[ok] if nor is not None else None)
+
+
 def recortar_nube(P, col, nor, layout, radio=None, z_min=1.5):
     hoja = layout['hoja']
     m = (np.abs(P[:, 0]) < hoja['ancho'] / 2) & (np.abs(P[:, 1]) < hoja['alto'] / 2) & (P[:, 2] > z_min)
@@ -390,6 +412,10 @@ def recortar_nube(P, col, nor, layout, radio=None, z_min=1.5):
         m &= np.hypot(P[:, 0], P[:, 1]) < radio
     m &= P[:, 2] < 400
     P, col, nor = P[m], (col[m] if col is not None else None), (nor[m] if nor is not None else None)
+    # quedarse con lo que está unido a la hoja: el objeto se apoya en ella, y lo que
+    # flota separado (fondo mal triangulado, reflejos) se descarta
+    if len(P) > 50:
+        P, col, nor = unido_a_la_hoja(P, col, nor)
     # quitar puntos sueltos: se queda con el grupo grande alrededor del centro
     if len(P) > 50:
         from scipy.spatial import cKDTree
