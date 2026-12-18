@@ -702,8 +702,30 @@ def procesar_objeto(nombre, archivos, carpeta, salida, trabajo, calidad='normal'
     return malla
 
 
-def procesar(entrada, salida, trabajo='/tmp/matuscan', calidad='normal', max_fotos=None, radio=None, colores=0):
-    """Procesa todos los objetos de la entrada. Devuelve {nombre: malla o texto de error}."""
+def _correr_aislado(trabajo_json):
+    """Proceso hijo: procesa un objeto y deja el resultado en un .json."""
+    t = json.loads(Path(trabajo_json).read_text())
+    res = {'ok': False}
+    try:
+        malla = procesar_objeto(t['nombre'], [Path(a) for a in t['archivos']], t['carpeta'], t['salida'],
+                                t['trabajo'], t['calidad'], t['max_fotos'], t['radio'], t['colores'])
+        res = {'ok': True, 'tamano_mm': (malla.bounds[1] - malla.bounds[0]).round(1).tolist()}
+    except Exception as e:
+        log(f'No pude con {t["nombre"]}: {e}')
+        res = {'ok': False, 'error': str(e)}
+    finally:
+        shutil.rmtree(Path(t['trabajo']) / 'objetos' / t['nombre'], ignore_errors=True)
+    Path(trabajo_json).with_suffix('.res.json').write_text(json.dumps(res))
+
+
+def procesar(entrada, salida, trabajo='/tmp/matuscan', calidad='normal', max_fotos=None, radio=None, colores=0,
+             aislado=True):
+    """Procesa todos los objetos de la entrada. Devuelve {nombre: malla o texto de error}.
+
+    Con aislado=True cada objeto corre en su propio proceso de Python: al terminar,
+    el sistema recupera toda su memoria (RAM y GPU). Así un ZIP con muchos objetos
+    no se va sumando hasta llenar los 12 GB de Colab."""
+    import subprocess
     Path(salida).mkdir(parents=True, exist_ok=True)
     grupos = agrupar(entrada, trabajo)
     if not grupos:
@@ -712,18 +734,45 @@ def procesar(entrada, salida, trabajo='/tmp/matuscan', calidad='normal', max_fot
     resultados = {}
     for i, (nombre, archivos, carpeta) in enumerate(grupos, 1):
         log(f'\n===== [{i}/{len(grupos)}] {nombre} =====')
-        try:
-            resultados[nombre] = procesar_objeto(nombre, archivos, carpeta, salida, trabajo, calidad, max_fotos, radio,
-                                                  colores)
-        except Exception as e:   # un objeto malo no detiene a los demás
-            log(f'No pude con {nombre}: {e}')
-            resultados[nombre] = str(e)
-        import gc
-        gc.collect()
+        if not aislado:
+            try:
+                resultados[nombre] = procesar_objeto(nombre, archivos, carpeta, salida, trabajo, calidad, max_fotos,
+                                                     radio, colores)
+            except Exception as e:   # un objeto malo no detiene a los demás
+                log(f'No pude con {nombre}: {e}')
+                resultados[nombre] = str(e)
+            continue
+        tj = Path(trabajo) / f'tarea_{i:03d}.json'
+        tj.write_text(json.dumps({'nombre': nombre, 'archivos': [str(a) for a in archivos], 'carpeta': str(carpeta),
+                                  'salida': str(salida), 'trabajo': str(trabajo), 'calidad': calidad,
+                                  'max_fotos': max_fotos, 'radio': radio, 'colores': colores}))
+        proc = subprocess.Popen([sys.executable, '-u', str(Path(__file__).resolve()), '--objeto', str(tj)],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+        for linea in proc.stdout:   # mostrar el avance del hijo (sin el detalle interno de COLMAP)
+            if not (linea[:1] in 'IWE' and linea[1:5].isdigit()):
+                print(linea, end='', flush=True)
+        proc.wait()
+        rj = tj.with_suffix('.res.json')
+        res = json.loads(rj.read_text()) if rj.exists() else None
+        if res and res.get('ok'):
+            import trimesh
+            resultados[nombre] = trimesh.load(Path(salida) / f'{nombre}.ply', process=False, force='mesh')
+        elif res:
+            resultados[nombre] = res.get('error', 'error desconocido')
+        elif proc.returncode in (-9, 137):
+            resultados[nombre] = 'se acabó la memoria con este objeto (prueba calidad "rapida")'
+            log(resultados[nombre])
+        else:
+            resultados[nombre] = f'el proceso terminó con código {proc.returncode}'
+            log(resultados[nombre])
+        shutil.rmtree(Path(trabajo) / 'objetos' / nombre, ignore_errors=True)
     return resultados
 
 
 if __name__ == '__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == '--objeto':
+        _correr_aislado(sys.argv[2])
+        sys.exit(0)
     if len(sys.argv) < 3:
         print(__doc__)
         sys.exit(1)
